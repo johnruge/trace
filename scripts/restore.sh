@@ -1,0 +1,40 @@
+#!/bin/sh
+# Replaces the database with a backup. The backup is loaded beside the current
+# database and swapped in only once all of it has loaded, so a bad file changes
+# nothing. The replaced database is kept under another name.
+set -eu
+[ $# -eq 1 ] && [ -f "$1" ] || { echo "usage: scripts/restore.sh backups/trace-<date>.dump" >&2; exit 1; }
+file=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+cd "$(dirname "$0")/.."
+
+# Creating and renaming databases needs the superuser. It is reached only from
+# inside the db container; the restored data itself is loaded as trace_owner.
+admin() { docker compose exec -T db psql --quiet --set ON_ERROR_STOP=1 --username postgres --dbname postgres "$@"; }
+
+admin --command 'DROP DATABASE IF EXISTS trace_restoring' \
+      --command 'CREATE DATABASE trace_restoring OWNER trace_owner' \
+      --command 'REVOKE ALL ON DATABASE trace_restoring FROM PUBLIC' \
+      --command 'GRANT CONNECT ON DATABASE trace_restoring TO trace_app'
+if ! docker compose exec -T db pg_restore --username trace_owner --dbname trace_restoring \
+    --exit-on-error --single-transaction < "$file"; then
+  admin --command 'DROP DATABASE trace_restoring'
+  echo "That backup could not be loaded. Nothing was changed." >&2
+  exit 1
+fi
+
+old="trace_before_$(date -u +%Y%m%d_%H%M%S)"
+running=$(docker compose ps --quiet --status running server)
+start() { [ -z "$running" ] || docker compose start --wait server; }
+trap start EXIT
+[ -z "$running" ] || docker compose stop server
+admin --single-transaction \
+      --command "ALTER DATABASE trace RENAME TO $old" \
+      --command 'ALTER DATABASE trace_restoring RENAME TO trace'
+trap - EXIT
+echo "Restored. The database from before is kept as $old."
+
+# An older backup may lack newer tables, so update it before the server starts.
+docker compose run --rm migrate
+start
+echo "Once you are happy with it, delete the old one with:"
+echo "  docker compose exec db dropdb --username postgres $old"
