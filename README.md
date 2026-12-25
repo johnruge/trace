@@ -27,6 +27,17 @@ of step 2, then look up `DEMO`:
 
 Your data stays in a Docker volume. `docker compose down` keeps it.
 
+## Back it up
+
+With Trace running:
+
+    scripts/backup.sh                              # saves a file in backups/
+    scripts/restore.sh backups/trace-<date>.dump   # replaces the database with it
+
+Restoring stops the site for a few seconds, keeps the replaced database under
+another name, and means logging in again. A backup doesn't include `.env`.
+Backups stay on this computer, so copy them somewhere else too.
+
 ## Work on it
 
 You also need Go 1.24 or later (it fetches the exact version itself) and Node 24.
