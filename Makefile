@@ -1,0 +1,40 @@
+export TEST_DATABASE_ADMIN_URL := postgres://postgres:test-only@127.0.0.1:55432/postgres?sslmode=disable
+export TEST_REQUIRE_DB := 1
+GITLEAKS := zricethezav/gitleaks:v8.30.1
+
+.PHONY: setup up test test-go test-web test-db check fmt lint vuln secrets web images
+
+setup:   ## create .env
+	./scripts/setup.sh
+up:      ## run everything at http://localhost:8080
+	docker compose up --build
+
+test: test-go test-web ## never contacts the real SEC
+test-db:
+	docker compose -f compose.test.yaml up -d --wait
+test-go: test-db
+	go test -race ./...
+test-web:
+	cd web && npm test
+
+check: fmt lint vuln secrets test web images ## everything CI runs; try `make -j4 check`
+fmt:
+	@test -z "$$(gofmt -l cmd internal migrations)" || { echo "run: gofmt -w cmd internal migrations"; exit 1; }
+lint:
+	go vet ./...
+	go mod tidy -diff
+	cd web && npm run typecheck
+vuln:
+	# Build the scanner with this project's Go, or it can't read our code.
+	GOTOOLCHAIN=$$(go env GOVERSION) go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+	cd web && npm audit
+secrets:
+	@# gitleaks reports success when it can't read the repository, so check that it did.
+	@out=$$(docker run --rm -v "$(CURDIR):/repo:ro" $(GITLEAKS) git /repo --redact --no-banner --no-color 2>&1) \
+		|| { echo "$$out"; exit 1; }; echo "$$out"; \
+	if echo "$$out" | grep -qE ' ERR | 0 commits scanned'; then echo "the secret scan did not run properly"; exit 1; fi
+web:
+	cd web && npm run build
+images:
+	docker build --quiet --target server .
+	docker build --quiet -f web/Dockerfile .

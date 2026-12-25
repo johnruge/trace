@@ -1,0 +1,33 @@
+# Caddy is the only part of Trace that anyone can reach. It serves the chat page
+# and passes /api to the Go server, which has no public address.
+{
+	admin off
+}
+
+# Phase 2 sets SITE_ADDRESS to a domain name, and Caddy then handles HTTPS.
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	request_body {
+		max_size 64KB
+	}
+
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		Referrer-Policy no-referrer
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy server:8081
+	}
+
+	handle {
+		root * /srv
+		@built path /assets/*
+		header @built Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}

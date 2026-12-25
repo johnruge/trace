@@ -1,0 +1,20 @@
+# A throwaway database for tests: memory only, and reachable only from this
+# machine. Its password protects nothing.
+name: trace-test
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: test-only
+      OWNER_DB_PASSWORD: test-only
+      APP_DB_PASSWORD: test-only
+    command: ["-c", "fsync=off", "-c", "max_connections=200"]
+    volumes: ["./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro"]
+    tmpfs: ["/var/lib/postgresql"]
+    ports: ["127.0.0.1:55432:5432"]
+    healthcheck:
+      # Checking over TCP waits for the real start, not the setup-only one.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "trace"]
+      interval: 1s
+      timeout: 3s
+      retries: 40

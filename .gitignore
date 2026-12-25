@@ -1,0 +1,20 @@
+.env
+.env.*
+!.env.example
+node_modules/
+web/dist/
+/bin/
+*.log
+.DS_Store
+
+# Never publish: keys, certificates, database dumps, local Claude settings
+*.pem
+*.key
+*.p12
+id_rsa*
+id_ed25519*
+*.dump
+*.sql.gz
+/backups/
+.claude/*
+!.claude/launch.json

@@ -1,0 +1,5 @@
+# Try Trace with invented data, without contacting the SEC. Look up DEMO.
+#   docker compose -f compose.yaml -f compose.demo.yaml up --build
+services:
+  server:
+    build: { target: demo }

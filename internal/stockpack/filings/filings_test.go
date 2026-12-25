@@ -1,0 +1,144 @@
+package filings
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/johnruge/trace/internal/stockpack/sec"
+	"github.com/johnruge/trace/internal/stockpack/sec/sectest"
+	"github.com/johnruge/trace/internal/store/storetest"
+)
+
+func service(t *testing.T, fake *sectest.SEC) *Service {
+	return &Service{DB: storetest.New(t), SEC: sec.New("test@example.com", fake), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+func count(t *testing.T, s *Service, table string) (n int) {
+	t.Helper()
+	q := map[string]string{"filings": "SELECT count(*) FROM filings", "documents": "SELECT count(*) FROM documents"}[table]
+	if err := s.DB.QueryRow(context.Background(), q).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestLookupSavesOnceEvenWhenRepeated(t *testing.T) {
+	t.Parallel()
+	fake := &sectest.SEC{}
+	s := service(t, fake)
+
+	var wg sync.WaitGroup // two at the same time, then one after
+	for range 2 {
+		wg.Go(func() {
+			if r, err := s.Lookup(t.Context(), "DEMO"); err != nil || len(r.Filings) != 10 || len(r.Failed) != 0 {
+				t.Errorf("got %d filings, %d failed, %v", len(r.Filings), len(r.Failed), err)
+			}
+		})
+	}
+	wg.Wait()
+	filings, docs, before := count(t, s, "filings"), count(t, s, "documents"), len(fake.Requests())
+	r, err := s.Lookup(t.Context(), "DEMO")
+	if err != nil || r.NewCount != 0 {
+		t.Fatalf("repeat: %d new, %v", r.NewCount, err)
+	}
+	if count(t, s, "filings") != filings || filings != 10 || count(t, s, "documents") != docs {
+		t.Error("repeat changed what was saved")
+	}
+	if extra := len(fake.Requests()) - before; extra != 1 {
+		t.Errorf("repeat made %d requests, want only the filing list", extra)
+	}
+
+	d, err := s.Document(t.Context(), r.Filings[0].Documents[1].ID)
+	if err != nil || d.Type != "EX-99.1" || !strings.Contains(d.Text, "lowers its full-year forecast") || len(d.SHA256) != 64 {
+		t.Errorf("press release: %+v, %v", d, err)
+	}
+}
+
+func TestStoppingHalfwayLeavesOnlyWholeFilings(t *testing.T) {
+	t.Parallel()
+	ctx, stop := context.WithCancel(t.Context())
+	fake := &sectest.SEC{}
+	releases := 0
+	var mu sync.Mutex
+	fake.Before = func(r *http.Request) int {
+		mu.Lock()
+		defer mu.Unlock()
+		if strings.HasSuffix(r.URL.Path, "ex99-1.htm") {
+			if releases++; releases == 2 {
+				stop()
+			}
+		}
+		return 0
+	}
+	s := service(t, fake)
+	if _, err := s.Lookup(ctx, "DEMO"); err == nil {
+		t.Fatal("want an error after stopping")
+	}
+	if n := count(t, s, "filings"); n >= 10 {
+		t.Fatalf("stopping had no effect: %d filings", n)
+	}
+	var broken int
+	err := s.DB.QueryRow(t.Context(), `SELECT count(*) FROM filings f WHERE
+		(SELECT count(*) FROM documents d WHERE d.accession = f.accession)
+		<> CASE WHEN f.form LIKE '8-K%' THEN 2 ELSE 1 END`).Scan(&broken)
+	if err != nil || broken != 0 {
+		t.Fatalf("%d incomplete filings, %v", broken, err)
+	}
+	if r, err := s.Lookup(t.Context(), "DEMO"); err != nil || len(r.Filings) != 10 {
+		t.Fatalf("continuing: %d filings, %v", len(r.Filings), err)
+	}
+}
+
+func TestOneBadFilingDoesNotHideTheRest(t *testing.T) {
+	t.Parallel()
+	s := service(t, &sectest.SEC{Before: func(r *http.Request) int {
+		if strings.Contains(r.URL.Path, "/000000000126000003/") {
+			return 404
+		}
+		return 0
+	}})
+	r, err := s.Lookup(t.Context(), "DEMO")
+	if err != nil || len(r.Filings) != 9 || len(r.Failed) != 1 || r.NewCount != 9 {
+		t.Fatalf("got %d saved, %d failed, %d new, %v", len(r.Filings), len(r.Failed), r.NewCount, err)
+	}
+}
+
+func TestReplies(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	service(t, &sectest.SEC{}).Routes(mux)
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+		code               string
+	}{
+		{"POST", "/api/filings/lookup", `{"query":"why did Tesla drop?"}`, 422, "not_a_ticker"},
+		{"POST", "/api/filings/lookup", `{"query":"NOPE"}`, 404, "unknown_ticker"},
+		{"POST", "/api/filings/lookup", `not json`, 400, "bad_request"},
+		{"POST", "/api/filings/lookup", `{"query":"NEW.B"}`, 200, ""},
+		{"GET", "/api/documents/999", "", 404, "not_found"},
+		{"GET", "/api/documents/1%20OR%201=1", "", 404, "not_found"},
+	} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))
+		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.code) {
+			t.Errorf("%s %s: got %d %s", tc.path, tc.body, w.Code, w.Body)
+		}
+	}
+}
+
+func TestAppCannotChangeSavedEvidence(t *testing.T) {
+	t.Parallel()
+	s := service(t, &sectest.SEC{})
+	for _, q := range []string{"UPDATE documents SET body_text = 'x'", "DELETE FROM documents", "DELETE FROM filings", "DROP TABLE documents"} {
+		if _, err := s.DB.Exec(t.Context(), q); err == nil {
+			t.Errorf("allowed: %s", q)
+		}
+	}
+}

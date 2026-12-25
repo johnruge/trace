@@ -1,0 +1,51 @@
+// Dates arrive as YYYY-MM-DD. Parsing them as UTC and printing them as UTC keeps
+// the day from shifting for people west of London.
+export function formatDate(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+// What each 8-K section number means, from the SEC's Form 8-K.
+const itemNames: Record<string, string> = {
+  "1.01": "Major agreement signed",
+  "1.02": "Major agreement ended",
+  "1.03": "Bankruptcy",
+  "1.05": "Cybersecurity incident",
+  "2.01": "Purchase or sale completed",
+  "2.02": "Financial results",
+  "2.03": "New debt",
+  "2.05": "Restructuring costs",
+  "2.06": "Asset write-down",
+  "3.01": "Stock listing notice",
+  "3.02": "Unregistered share sale",
+  "4.01": "Auditor change",
+  "4.02": "Past results unreliable",
+  "5.01": "Change of control",
+  "5.02": "Leadership change",
+  "5.03": "Bylaw change",
+  "5.07": "Shareholder vote",
+  "7.01": "Public disclosure",
+  "8.01": "Other events",
+};
+
+const formNames: Record<string, string> = {
+  "8-K": "News report",
+  "10-Q": "Quarterly report",
+  "10-K": "Annual report",
+};
+
+// 9.01 only means "files are attached", so it is left out.
+export function describe(form: string, items: string[]): string {
+  const amended = form.endsWith("/A");
+  const known = items.map((i) => itemNames[i.trim()]).filter((n) => n !== undefined);
+  const base = known.length > 0 ? known.join(", ") : (formNames[form.replace("/A", "")] ?? form);
+  return amended ? `${base} (amended)` : base;
+}
+
+export function documentLabel(type: string): string {
+  return type.startsWith("EX-99") ? `Exhibit ${type.slice(3)}` : `Main document`;
+}

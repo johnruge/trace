@@ -1,0 +1,73 @@
+# How Trace fits together
+
+Parts marked "planned" do not exist yet.
+
+```mermaid
+flowchart TD
+  B[Your browser: React chat page] --> C[Caddy: the only public door]
+  C -->|/api| S[Go server: login, chat]
+  S --> P[(Postgres)]
+  S --> F[Safe fetcher: allowed sites only]
+  F --> E[SEC filings; prices and news planned]
+  W[Go worker: agent loop, planned] --> P
+  W --> F
+  W --> M[Model client, planned] --> L[Hosted or local model]
+```
+
+## What happens when you enter a ticker
+
+1. Caddy passes the request to the Go server, which checks your login.
+2. The server finds the company in the SEC's list, kept in memory for a day.
+3. It asks the SEC for the company's filings and picks the 10 newest 8-K, 10-Q and 10-K.
+4. It downloads the ones not already saved, three at a time, sharing one rate limit.
+5. Each filing and its documents are saved in one transaction: all of it or none of it.
+   That is why Stop, Ctrl+C or a crash never leaves half a filing.
+
+Each document keeps the original file, its SHA-256 fingerprint and the extracted
+text. Later, quotes will be checked against that saved text.
+
+## Where the code lives
+
+| Folder | Job |
+|---|---|
+| `internal/core` | Login, web API basics, safe fetching. Knows nothing about stocks. |
+| `internal/stockpack` | SEC client, saved filings and their API routes |
+| `internal/store`, `migrations` | Database connection and tables |
+| `internal/app`, `cmd/server` | Settings, startup and clean shutdown |
+| `web` | The chat page |
+
+## Checking a claim (planned, phase 4)
+
+```mermaid
+flowchart LR
+  U[Understand question] --> I[Investigate, 8 steps at most] --> D[Draft claims with quotes]
+  D --> Q{Quote in saved text?}
+  Q -->|yes| S{Quote supports claim?}
+  S -->|yes| A[Label and answer]
+  Q -->|no| X[Fix once or remove]
+  S -->|no| X
+```
+
+Code answers the first question. A separate model call answers the second and
+can be wrong, so the page always lets you open the source.
+
+## From change to live site
+
+CI runs today's checks. Everything after merging is planned for phase 2.
+
+```mermaid
+flowchart LR
+  PR[Pull request] --> CI[CI checks] --> M[John merges] --> I[Images built] --> D[John presses deploy] --> H{Healthy?}
+  H -->|no| R[Previous version returns]
+```
+
+## Phases
+
+1. Ticker to saved filings
+2. Live on the internet, backups, one-button deploy, agent workflow
+3. Price moves explained by rules; test sets and eval report
+4. Agent loop, job queue, saved steps, quote checker, live steps
+5. Questions in plain language, follow-ups, comparisons
+6. News search and trust labels
+7. Easy self-hosting, automatic releases, model comparison and routing
+8. k3s and Helm

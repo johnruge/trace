@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "trace", "runtimeExecutable": "docker", "runtimeArgs": ["compose", "up"], "port": 8080 }
+  ]
+}

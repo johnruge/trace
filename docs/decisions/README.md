@@ -1,0 +1,42 @@
+# Decisions
+
+Each entry says what we chose, why, what it costs, and when to reconsider.
+
+## 1. One Go program for now
+Serving pages and downloading filings happen in the same program. It is simpler
+to run and debug. The cost: a long lookup is tied to your open page, so closing
+it stops the work. **Reconsider** in phase 4, when a worker takes over long jobs.
+
+## 2. The SEC rate limit lives in memory
+All callers share one limiter that leaves 220 ms between requests. At 200 ms,
+six could land within one second. The cost: a second copy of the program would
+get its own allowance. **Reconsider** in phase 4, by moving the limit to Postgres.
+
+## 3. A refusal pauses everything
+After a 403 or 429, Trace stops contacting the SEC for at least 10 minutes.
+Repeated knocking is how an address gets banned. The cost: one odd refusal
+blocks lookups for a while.
+
+## 4. Postgres, with two limited roles
+`trace_owner` changes tables; `trace_app` runs the site. The app can add
+evidence but cannot edit or delete it, so a bug can't rewrite a source. The
+cost: every new table needs its own GRANT.
+
+## 5. Check addresses when dialling, not before
+The fetcher allows named hosts only, and also checks the final IP address at the
+moment of connecting. Checking only the name would miss a public name that
+points at a private machine.
+
+## 6. Sessions in the database, not signed tokens
+Logging out really ends a session, which a self-contained token can't do without
+extra bookkeeping. The cost is one small query per request. Only a hash of the
+cookie is stored.
+
+## 7. React with Vite, not Next.js
+Go is already the server. A private page gains little from server rendering, and
+plain files are simple for Caddy to serve.
+
+## 8. Quotes are checked against extracted text
+Filings are messy HTML. We save the original for proof and a cleaned copy for
+reading and matching. The cost: an extraction bug could change what a quote is
+compared with, so the original is kept and text can be rebuilt from it.

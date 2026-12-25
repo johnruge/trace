@@ -1,0 +1,85 @@
+# Trace on one machine. Run `make setup` once, then `docker compose up`.
+name: trace
+
+x-locked-down: &locked-down
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  caddy:
+    <<: *locked-down
+    build: { context: ., dockerfile: web/Dockerfile }
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:-:80}"
+    # The only published port, and only on this computer.
+    ports: ["127.0.0.1:${HTTP_PORT:-8080}:80"]
+    volumes: ["caddy-data:/data", "caddy-config:/config"]
+    networks: [front]
+    depends_on:
+      server: { condition: service_healthy }
+
+  server:
+    <<: *locked-down
+    build: { context: ., target: server }
+    environment:
+      DATABASE_URL: "postgres://trace_app:${APP_DB_PASSWORD:?run make setup}@db:5432/trace?sslmode=disable"
+      ADMIN_PASSWORD_HASH: "${ADMIN_PASSWORD_HASH:?run make setup}"
+      SEC_CONTACT: "${SEC_CONTACT:?run make setup}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-http://localhost:8080}"
+    networks: [front, data]
+    # Longer than the server's own 10 seconds to finish up.
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "/server", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Updates the tables, then exits. Only this step has the owner's password.
+  migrate:
+    <<: *locked-down
+    restart: "no"
+    build: { context: ., target: server }
+    command: ["migrate"]
+    environment:
+      MIGRATE_DATABASE_URL: "postgres://trace_owner:${OWNER_DB_PASSWORD:?run make setup}@db:5432/trace?sslmode=disable"
+    networks: [data]
+    depends_on:
+      db: { condition: service_healthy }
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?run make setup}"
+      OWNER_DB_PASSWORD: "${OWNER_DB_PASSWORD}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD}"
+    volumes:
+      - db-data:/var/lib/postgresql
+      - ./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "trace"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_interval: 1s
+      start_period: 30s
+
+networks:
+  front:
+  data:
+    internal: true # no route to or from the internet
+
+volumes:
+  db-data:
+  caddy-data:
+  caddy-config:
