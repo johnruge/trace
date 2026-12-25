@@ -40,9 +40,10 @@ text. Later, quotes will be checked against that saved text.
 
 `scripts/backup.sh` saves everything except logins to one file, then reads it
 back to check it. `scripts/restore.sh` loads a file into a new database beside
-the current one and swaps their names only if all of it loaded. CI restores a
-backup on every pull request. Running it on a schedule and copying files to
-another machine are planned.
+the current one and swaps their names only if all of it loaded. If the tables
+then can't be updated, it swaps back. CI restores a backup on every pull
+request. Running it on a schedule and copying files to another machine are
+planned.
 
 ## Checking a claim (planned, phase 4)
 

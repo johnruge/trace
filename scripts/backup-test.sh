@@ -36,11 +36,20 @@ made=$(scripts/backup.sh | sed -n 's/^Saved //p')
 [ -s "$made" ] || fail "no backup was made"
 same "file permissions" "$(ls -l "$made" | cut -c1-10)" "-rw-------"
 
+# This one loads, but its tables can't be updated: the record of their version is missing.
+docker compose exec -T db pg_dump --username trace_owner --dbname trace \
+  --format custom --exclude-table public.goose_db_version > "$work/no-version.dump"
+
 # A damaged file must change nothing.
 sql trace_app "UPDATE companies SET name = 'After'"
 head -c "$(($(wc -c < "$made") - 200))" "$made" > "$work/cut-short.dump"
 if scripts/restore.sh "$work/cut-short.dump" >/dev/null 2>&1; then fail "a damaged backup was accepted"; fi
 same "after a damaged backup" "$(sql trace_app 'SELECT name FROM companies')" After
+
+# Nor may one that loads but can't be updated, and the site must come back.
+if scripts/restore.sh "$work/no-version.dump" >/dev/null 2>&1; then fail "a backup that can't be updated was accepted"; fi
+same "after a failed update" "$(sql trace_app 'SELECT name FROM companies')" After
+docker compose exec -T server /server healthcheck || fail "the server did not come back after a failed update"
 
 scripts/restore.sh "$made"
 same "company" "$(sql trace_app 'SELECT name FROM companies')" Before

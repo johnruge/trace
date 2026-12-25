@@ -1,7 +1,7 @@
 #!/bin/sh
 # Replaces the database with a backup. The backup is loaded beside the current
-# database and swapped in only once all of it has loaded, so a bad file changes
-# nothing. The replaced database is kept under another name.
+# database and swapped in only once all of it has loaded. If it can't be loaded
+# or updated, the current database stays. Otherwise it is kept under another name.
 set -eu
 [ $# -eq 1 ] && [ -f "$1" ] || { echo "usage: scripts/restore.sh backups/trace-<date>.dump" >&2; exit 1; }
 file=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -31,10 +31,19 @@ admin --single-transaction \
       --command "ALTER DATABASE trace RENAME TO $old" \
       --command 'ALTER DATABASE trace_restoring RENAME TO trace'
 trap - EXIT
-echo "Restored. The database from before is kept as $old."
 
 # An older backup may lack newer tables, so update it before the server starts.
-docker compose run --rm migrate
+# If that fails, go back to the database from before.
+if ! docker compose run --rm migrate; then
+  admin --single-transaction \
+        --command 'ALTER DATABASE trace RENAME TO trace_restoring' \
+        --command "ALTER DATABASE $old RENAME TO trace"
+  start
+  admin --command 'DROP DATABASE trace_restoring'
+  echo "That backup could not be updated. The database from before is back." >&2
+  exit 1
+fi
 start
+echo "Restored. The database from before is kept as $old."
 echo "Once you are happy with it, delete the old one with:"
 echo "  docker compose exec db dropdb --username postgres $old"
