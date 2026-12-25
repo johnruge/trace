@@ -62,13 +62,27 @@ can be wrong, so the page always lets you open the source.
 
 ## From change to live site
 
-CI runs today's checks. Everything after merging is planned for phase 2.
+CI runs today's checks. `scripts/deploy.sh` does the last two steps on the machine
+that hosts Trace. Building the images and the button that starts it are planned
+for phase 2.
 
 ```mermaid
 flowchart LR
   PR[Pull request] --> CI[CI checks] --> M[John merges] --> I[Images built] --> D[John presses deploy] --> H{Healthy?}
   H -->|no| R[Previous version returns]
 ```
+
+The script is given a server image and a Caddy image. It then:
+
+1. Backs up the database.
+2. Updates the tables while the old version keeps serving. If that fails, the
+   old version is never touched.
+3. Starts the new version and waits for both health checks. Caddy's passes only
+   if it has the page and can reach the server.
+4. Brings the old version back if either check fails or the script is stopped.
+
+Going back never undoes a table change. That is safe only because every
+migration must also work with the version before it.
 
 ## Phases
 

@@ -1,0 +1,15 @@
+# For the live site: runs images that scripts/deploy.sh has chosen, and never
+# builds. Turn it on by adding this line to .env on that machine:
+#   COMPOSE_FILE=compose.yaml:compose.live.yaml
+x-chosen-server: &chosen-server
+  image: "${COMPOSE_PROJECT_NAME}-server:current"
+  build: !reset null
+  pull_policy: never
+
+services:
+  server: *chosen-server
+  migrate: *chosen-server
+  caddy:
+    image: "${COMPOSE_PROJECT_NAME}-caddy:current"
+    build: !reset null
+    pull_policy: never
