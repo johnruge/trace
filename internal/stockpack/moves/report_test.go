@@ -34,18 +34,44 @@ const (
 
 var results = []string{right, extra, unknown, missed, blamed}
 
+// grade scores one answer. unsure holds filings the rules couldn't place in time.
 func grade(reason string, picked, unsure []string) string {
 	switch {
-	case reason == "" && len(picked) > 0:
-		return blamed
-	case reason == "" || slices.Contains(picked, reason) && len(picked) == 1:
+	case slices.Contains(picked, reason) && len(picked) == 1:
 		return right
 	case slices.Contains(picked, reason):
 		return extra
-	case slices.Contains(unsure, reason):
+	case len(picked) > 0:
+		return blamed
+	case len(unsure) > 0:
 		return unknown
+	case reason == "":
+		return right
 	}
 	return missed
+}
+
+func TestGrade(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		reason         string
+		picked, unsure []string
+		want           string
+	}{
+		{"found it", "a", []string{"a"}, nil, right},
+		{"found it among others", "a", []string{"a", "b"}, nil, extra},
+		{"nothing to find", "", nil, nil, right},
+		{"nothing to find, but one has no time", "", nil, []string{"b"}, unknown},
+		{"nothing to find, but picked one", "", []string{"b"}, nil, blamed},
+		{"the reason has no time", "a", nil, []string{"a"}, unknown},
+		{"the reason has no time and another was picked", "a", []string{"b"}, []string{"a"}, blamed},
+		{"missed it", "a", nil, nil, missed},
+		{"missed it and picked another", "a", []string{"b"}, nil, blamed},
+	} {
+		if got := grade(c.reason, c.picked, c.unsure); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
 }
 
 // TestReport asks every question and compares the results with the saved
