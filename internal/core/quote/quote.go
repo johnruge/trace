@@ -30,7 +30,7 @@ func Find(text, quote string) (start, end int, ok bool) {
 		}
 		i += from
 		j := i + len(q)
-		if !splits(t, i) && !splits(t, j) && !dropsBrackets(t, i) {
+		if !splits(t, i) && !splits(t, j) && !dropsSign(t, i) {
 			_, last := utf8.DecodeLastRuneInString(t[:j])
 			_, size := utf8.DecodeRuneInString(text[at[j-last]:])
 			return at[i], at[j-last] + size, true
@@ -83,7 +83,7 @@ func splits(t string, i int) bool {
 }
 
 // joins reports whether mark ties its neighbours together, as in can't,
-// non-recurring, 4.1 and -5.
+// non-recurring, 4.1, 1/2 and -5.
 func joins(left, mark, right rune) bool {
 	switch mark {
 	case '\'':
@@ -92,22 +92,29 @@ func joins(left, mark, right rune) bool {
 		return inWord(left) && inWord(right) || unicode.IsDigit(right) || unicode.Is(unicode.Sc, right)
 	case '.', ',':
 		return unicode.IsDigit(right) && !unicode.IsLetter(left) // a letter means a footnote: "sales.5"
+	case '/', ':':
+		return unicode.IsDigit(left) && unicode.IsDigit(right)
 	}
 	return false
 }
 
 func inWord(r rune) bool {
-	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r))
+	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || strings.ContainsRune("¼½¾⅓⅔⅛⅜⅝⅞", r))
 }
 
-// dropsBrackets reports whether a quote starting at i begins with a number in
-// brackets but leaves the opening one off. Accounts write a loss of 5 as (5).
-func dropsBrackets(t string, i int) bool {
+// dropsSign reports whether a quote starting at i begins with a number but
+// leaves off what makes it negative: the minus in -$5, or the opening bracket in
+// (5), which is how accounts write a loss.
+func dropsSign(t string, i int) bool {
 	spaceOrCurrency := func(r rune) bool { return r == ' ' || unicode.Is(unicode.Sc, r) }
-	if !strings.HasSuffix(strings.TrimRightFunc(t[:i], spaceOrCurrency), "(") {
+	before := strings.TrimSuffix(strings.TrimRightFunc(t[:i], spaceOrCurrency), "US") // as in US$5
+	number := strings.TrimLeftFunc(strings.TrimPrefix(t[i:], "US"), spaceOrCurrency)
+	rest := strings.TrimLeft(number, "0123456789.,")
+	if rest == number {
 		return false
 	}
-	number := strings.TrimLeftFunc(t[i:], spaceOrCurrency)
-	rest := strings.TrimLeft(number, "0123456789.,")
-	return rest != number && strings.HasPrefix(strings.TrimLeft(rest, " %"), ")")
+	if strings.HasSuffix(before, "-") {
+		return t[len(before)] != ' ' // "Fees - $5" is a dash, not a minus
+	}
+	return strings.HasSuffix(before, "(") && strings.HasPrefix(strings.TrimLeft(rest, " %"), ")")
 }

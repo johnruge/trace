@@ -19,6 +19,8 @@ func TestFind(t *testing.T) {
 		"starts with a minus":       {"margin −5% (-$6)", "-$6", "-$6"},
 		"starts with a point":       {"rose .5%", ".5%", ".5%"},
 		"loss after its label":      {"Net income (5.2)", "Net income (5.2)", "Net income (5.2)"},
+		"after a spaced dash":       {"Fees - $5 million", "5 million", "5 million"},
+		"whole fraction":            {"a rate of 1/2%", "1/2%", "1/2%"},
 	} {
 		start, end, ok := Find(tc.text, tc.quote)
 		if !ok || tc.text[start:end] != tc.want {
@@ -54,6 +56,16 @@ func TestFindRefuses(t *testing.T) {
 		"loss brackets missing":      {"Net income (5.2)", "5.2"},
 		"loss brackets in own cells": {"Net income $ ( 5.2 )", "5.2"},
 		"loss brackets before $":     {"Net income ($5.2) million", "$5.2"},
+		"minus and $ missing":        {"net -$5 million", "5 million"},
+		"minus and spaced $ missing": {"net −$ 5 million", "5 million"},
+		"minus before US$ missing":   {"net -US$5 million", "US$5 million"},
+		"minus and US missing":       {"net -US$5 million", "$5 million"},
+		"loss brackets before US$":   {"Net income (US$5.2)", "$5.2"},
+		"top of fraction missing":    {"a rate of 1/2%", "2%"},
+		"bottom of fraction missing": {"a rate of 1/2%", "a rate of 1"},
+		"half missing":               {"a rate of 5½%", "a rate of 5"},
+		"whole before half missing":  {"a rate of 5½%", "½%"},
+		"ratio cut":                  {"a 1:10 split", "10 split"},
 	} {
 		if start, end, ok := Find(tc.text, tc.quote); ok {
 			t.Errorf("%s: found %q", name, tc.text[start:end])
