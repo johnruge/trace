@@ -29,21 +29,24 @@ docker compose up -d --wait db
 scripts/backup.sh
 
 # From here on, anything that stops this script brings the old version back.
+# That includes a dropped connection, so going back must work with nobody left
+# to read its output.
 undo() {
   trap - EXIT
-  trap '' HUP INT TERM
+  trap '' HUP INT TERM PIPE
   if [ -z "$old_server" ] || [ -z "$old_caddy" ]; then
-    docker compose stop server caddy
+    docker compose stop server caddy >/dev/null 2>&1 || true
     docker image rm "$server" "$caddy" >/dev/null 2>&1 || true
     echo "The deploy did not finish, and there is no version from before. The site is off." >&2
     exit 1
   fi
   docker tag "$old_server" "$server"
   docker tag "$old_caddy" "$caddy"
-  if start; then
+  if start >/dev/null 2>&1; then
     echo "The deploy did not finish. The version from before is back." >&2
   else
-    echo "The deploy did not finish, and the version from before did not start. The site may be down." >&2
+    echo "The deploy did not finish, and the version from before did not start. The site may be down." >&2 || true
+    docker compose logs --no-color --tail 20 server caddy >&2 || true
   fi
   exit 1
 }
@@ -62,7 +65,12 @@ if ! start; then
 fi
 trap - EXIT HUP INT TERM
 
-if [ -n "$old_server" ] && [ -n "$old_caddy" ] && [ "$old_server$old_caddy" != "$new_server$new_caddy" ]; then
+if [ "$old_server$old_caddy" = "$new_server$new_caddy" ]; then
+  # A name already on this machine is not downloaded again.
+  echo "These images were already live. For a newer version, use a tag this machine doesn't have yet."
+  exit 0
+fi
+if [ -n "$old_server" ] && [ -n "$old_caddy" ]; then
   docker tag "$old_server" "${server%current}previous"
   docker tag "$old_caddy" "${caddy%current}previous"
   echo "To go back: scripts/deploy.sh ${server%current}previous ${caddy%current}previous"

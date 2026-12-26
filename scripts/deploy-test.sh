@@ -69,6 +69,12 @@ running "$p-app:1" "$p-web:1"
 deploy fails "$p-app:2" "$p-web:no-page"
 running "$p-app:1" "$p-web:1"
 
+# The same, but whoever started it is cut off once the new server has started.
+scripts/deploy.sh "$p-app:no-start" "$p-web:2" 2>&1 | sed '/server-1 *Started/q' >"$work/last.log"
+cp "$work/last.log" "$work/cut-off.log"
+tail -n 1 "$work/last.log" | grep -q Started || fail "the connection was not cut where it should be"
+running "$p-app:1" "$p-web:1"
+
 deploy works "$p-app:2" "$p-web:2"
 running "$p-app:2" "$p-web:2"
 
