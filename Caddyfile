@@ -31,3 +31,15 @@
 		file_server
 	}
 }
+
+# For the image's own health check. Reachable only from inside the container.
+http://127.0.0.1:8082 {
+	bind 127.0.0.1
+	handle /api/health {
+		reverse_proxy server:8081
+	}
+	handle {
+		root * /srv
+		file_server
+	}
+}
