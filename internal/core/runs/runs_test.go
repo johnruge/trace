@@ -113,8 +113,15 @@ func TestAWorkerThatLostItsRunCannotChangeIt(t *testing.T) {
 	if r, err := w.take(t.Context()); err != nil || r == nil {
 		t.Fatalf("second worker: %v, %v", r, err)
 	}
-	if _, err := Step(t.Context(), old, "late", value(1)); !errors.Is(err, errLost) {
+	_, err := Step(t.Context(), old, "late", func(context.Context) (int, error) {
+		t.Error("did a step for a run it had lost")
+		return 1, nil
+	})
+	if !errors.Is(err, errLost) {
 		t.Errorf("late step: %v", err)
+	}
+	if err := old.save(t.Context(), "late", []byte("1")); !errors.Is(err, errLost) {
+		t.Errorf("late save: %v", err)
 	}
 	if err := old.end(t.Context(), `UPDATE runs SET status = 'done'`); !errors.Is(err, errLost) {
 		t.Errorf("late finish: %v", err)
@@ -124,6 +131,28 @@ func TestAWorkerThatLostItsRunCannotChangeIt(t *testing.T) {
 	if err := db.QueryRow(t.Context(), `SELECT count(*) FROM run_steps`).Scan(&steps); err != nil || steps != 0 {
 		t.Errorf("%d late steps saved, %v", steps, err)
 	}
+}
+
+func TestEachStepGetsTheFullTime(t *testing.T) {
+	t.Parallel()
+	db := storetest.New(t)
+	id := add(t, db)
+	next(t, worker(db, func(ctx context.Context, r *Run) error {
+		// A slow step failed, and the agent goes on without it. Its time is nearly up.
+		if _, err := db.Exec(ctx, `UPDATE runs SET lease_until = now() + interval '1 second'`); err != nil {
+			return err
+		}
+		_, err := Step(ctx, r, "next", func(ctx context.Context) (int, error) {
+			var enough bool
+			err := db.QueryRow(ctx, `SELECT lease_until > now() + $1 FROM runs WHERE id = $2`, stepLimit, id).Scan(&enough)
+			if err != nil || !enough {
+				t.Errorf("the run can be given away before the step must end: %v", err)
+			}
+			return 1, nil
+		})
+		return err
+	}), true)
+	check(t, db, id, "done", 1)
 }
 
 func TestGivesUpOnARunThatKeepsCrashing(t *testing.T) {

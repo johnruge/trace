@@ -11,11 +11,12 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
-	// A worker holds a run for this long, and each saved step starts it again.
+	// A worker holds a run for this long. Starting or saving a step starts it again.
 	// After a crash, this is the longest the run waits for another worker.
 	lease = 5 * time.Minute
 	// Shorter than the lease, so a slow step ends before the run is given away.
@@ -65,8 +66,10 @@ func Step[T any](ctx context.Context, r *Run, name string, do func(context.Conte
 
 	result, ok := r.saved[name]
 	if !ok {
-		if err := ctx.Err(); err != nil {
-			return none, err
+		// Time may have gone on a step that failed. This also stops a worker that
+		// lost the run from paying for work it can't save.
+		if err := r.hold(ctx, r.db); err != nil {
+			return none, fmt.Errorf("start step %s: %w", name, err)
 		}
 		limited, cancel := context.WithTimeout(ctx, stepLimit)
 		defer cancel()
@@ -88,20 +91,30 @@ func Step[T any](ctx context.Context, r *Run, name string, do func(context.Conte
 	return out, nil
 }
 
+// hold starts the lease again, unless another worker has the run by now.
+func (r *Run) hold(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}) error {
+	tag, err := db.Exec(ctx, `UPDATE runs SET lease_until = now() + $3
+		WHERE id = $1 AND tries = $2 AND status = 'running'`, r.ID, r.tries, lease)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errLost
+	}
+	return nil
+}
+
 func (r *Run) save(ctx context.Context, name string, result []byte) error {
 	// The work is done and may have cost money, so save it even when stopping.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveLimit)
 	defer cancel()
 	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE runs SET lease_until = now() + $3
-			WHERE id = $1 AND tries = $2 AND status = 'running'`, r.ID, r.tries, lease)
-		if err != nil {
+		if err := r.hold(ctx, tx); err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return errLost
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO run_steps (run_id, name, result) VALUES ($1, $2, $3)`, r.ID, name, result)
+		_, err := tx.Exec(ctx, `INSERT INTO run_steps (run_id, name, result) VALUES ($1, $2, $3)`, r.ID, name, result)
 		return err
 	})
 }

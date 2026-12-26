@@ -34,7 +34,7 @@ takes it. The code is in `internal/core/runs`.
 
 - Each finished step is saved with what it returned. After a crash or restart,
   the next worker reuses the saved steps and does only the rest.
-- A worker holds a run for five minutes, and every saved step starts that again.
+- A worker holds a run for five minutes. Starting or saving a step starts that again.
   If the time runs out, another worker may take the run, and the first one can no
   longer save anything to it.
 - A run that stops its worker three times is marked as failed.
