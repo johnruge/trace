@@ -40,6 +40,7 @@ type FilingInfo struct {
 	Accession  string         `json:"accession"`
 	Form       string         `json:"form"`
 	FilingDate string         `json:"filingDate"`
+	AcceptedAt *time.Time     `json:"acceptedAt"` // null if saved before Trace recorded it
 	Items      []string       `json:"items"`
 	SourceURL  string         `json:"sourceUrl"`
 	Documents  []DocumentInfo `json:"documents"`
@@ -133,7 +134,7 @@ func (s *Service) download(ctx context.Context, co sec.Company, f sec.Filing) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	docs, err := s.SEC.Documents(ctx, f)
+	docs, accepted, err := s.SEC.Documents(ctx, f)
 	if err != nil {
 		return err
 	}
@@ -147,9 +148,9 @@ func (s *Service) download(ctx context.Context, co sec.Company, f sec.Filing) er
 		if err != nil {
 			return fmt.Errorf("filing date: %w", err)
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO filings (accession, cik, form, filing_date, accepted_raw, items)
-			VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
-			f.Accession, co.CIK, f.Form, date, f.AcceptedRaw, f.Items)
+		tag, err := tx.Exec(ctx, `INSERT INTO filings (accession, cik, form, filing_date, accepted_raw, accepted_at, items)
+			VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`,
+			f.Accession, co.CIK, f.Form, date, f.AcceptedRaw, accepted, f.Items)
 		if err != nil {
 			return fmt.Errorf("save filing: %w", err)
 		}
@@ -171,7 +172,7 @@ func (s *Service) download(ctx context.Context, co sec.Company, f sec.Filing) er
 
 func (s *Service) load(ctx context.Context, accessions []string) (map[string]FilingInfo, error) {
 	rows, err := s.DB.Query(ctx, `
-		SELECT f.accession, f.cik, f.form, f.filing_date, f.items, d.id, d.name, d.doc_type
+		SELECT f.accession, f.cik, f.form, f.filing_date, f.accepted_at, f.items, d.id, d.name, d.doc_type
 		FROM filings f JOIN documents d USING (accession)
 		WHERE f.accession = ANY ($1) ORDER BY d.id`, accessions)
 	if err != nil {
@@ -182,14 +183,15 @@ func (s *Service) load(ctx context.Context, accessions []string) (map[string]Fil
 	for rows.Next() {
 		var f sec.Filing
 		var date time.Time
+		var accepted *time.Time
 		var d DocumentInfo
-		if err := rows.Scan(&f.Accession, &f.CIK, &f.Form, &date, &f.Items, &d.ID, &d.Name, &d.Type); err != nil {
+		if err := rows.Scan(&f.Accession, &f.CIK, &f.Form, &date, &accepted, &f.Items, &d.ID, &d.Name, &d.Type); err != nil {
 			return nil, fmt.Errorf("load filings: %w", err)
 		}
 		info, ok := out[f.Accession]
 		if !ok {
 			info = FilingInfo{Accession: f.Accession, Form: f.Form, FilingDate: date.Format(time.DateOnly),
-				Items: f.Items, SourceURL: f.IndexURL()}
+				AcceptedAt: accepted, Items: f.Items, SourceURL: f.IndexURL()}
 		}
 		info.Documents = append(info.Documents, d)
 		out[f.Accession] = info
