@@ -34,7 +34,7 @@ text. Later, quotes will be checked against that saved text.
 | `internal/core/quote` | Checks that a quote is really in a saved text. Not used by the site until phase 4's agent loop. |
 | `internal/core/claims` | Decides which claims may be shown: checks the quotes, asks a model whether they support the claim, and allows one fix. Used by the agent loop. |
 | `internal/core/agent` | The agent loop: a model looks things up, drafts claims and has them checked. Not used by the site until a model is chosen. |
-| `internal/stockpack` | SEC client, saved filings and their API routes |
+| `internal/stockpack` | SEC client, saved filings and their API routes, and the agent's tools for listing and searching them |
 | `internal/store`, `migrations` | Database connection and tables |
 | `internal/app`, `cmd/server` | Settings, startup and clean shutdown |
 | `web` | The chat page |
@@ -53,6 +53,10 @@ flowchart LR
 
 The model may look things up 8 times and draft 10 claims. It can only quote
 sources it looked up; if it found none, there is no answer to draft.
+
+It has two tools so far: one lists a company's saved filings, the other finds the
+parts of one document that best match some words, because a 10-K is too long to
+show whole. Neither downloads filings.
 
 Code answers the first question, and that part is built. Words, numbers and
 capitals must match exactly; only spacing and the style of quote marks and
