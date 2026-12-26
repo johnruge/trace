@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/johnruge/trace/internal/stockpack/sec"
 	"github.com/johnruge/trace/internal/stockpack/sec/sectest"
@@ -57,6 +58,36 @@ func TestLookupSavesOnceEvenWhenRepeated(t *testing.T) {
 	d, err := s.Document(t.Context(), r.Filings[0].Documents[1].ID)
 	if err != nil || d.Type != "EX-99.1" || !strings.Contains(d.Text, "lowers its full-year forecast") || len(d.SHA256) != 64 {
 		t.Errorf("press release: %+v, %v", d, err)
+	}
+}
+
+func TestAcceptedTimeIsSaved(t *testing.T) {
+	t.Parallel()
+	s := service(t, &sectest.SEC{})
+	// The previous version of the app saves filings without the time.
+	_, err := s.DB.Exec(t.Context(), `INSERT INTO companies VALUES (1, 'Demo')`)
+	if err == nil {
+		_, err = s.DB.Exec(t.Context(), `INSERT INTO filings (accession, cik, form, filing_date, accepted_raw)
+			VALUES ($1, 1, '8-K', '2026-12-28', '2026-12-28T16:05:12.000Z')`, sectest.EarningsAccession)
+	}
+	if err == nil {
+		_, err = s.DB.Exec(t.Context(), `INSERT INTO documents (accession, name, doc_type, url, content, sha256, body_text)
+			VALUES ($1, 'main.htm', '8-K', '', '', '', '')`, sectest.EarningsAccession)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Lookup(t.Context(), "DEMO")
+	if err != nil || len(r.Filings) != 10 {
+		t.Fatalf("got %d filings, %v", len(r.Filings), err)
+	}
+	if at := r.Filings[0].AcceptedAt; at != nil {
+		t.Errorf("made up a time for an old filing: %v", at)
+	}
+	for _, f := range r.Filings[1:] {
+		if f.AcceptedAt == nil || f.AcceptedAt.In(time.FixedZone("EST", -5*3600)).Format(time.DateOnly) != f.FilingDate {
+			t.Errorf("%s filed %s: accepted %v", f.Form, f.FilingDate, f.AcceptedAt)
+		}
 	}
 }
 

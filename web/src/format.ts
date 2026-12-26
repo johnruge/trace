@@ -9,6 +9,18 @@ export function formatDate(day: string): string {
   });
 }
 
+// Always New York time, because that is what stock trading hours use.
+export function formatTime(instant: string): string {
+  const text = new Date(instant).toLocaleString("en-US", {
+    timeZone: "America/New_York",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${text} ET`;
+}
+
 // What each 8-K section number means, from the SEC's Form 8-K.
 const itemNames: Record<string, string> = {
   "1.01": "Major agreement signed",

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/johnruge/trace/internal/core/fetch"
 	"github.com/johnruge/trace/internal/stockpack/sec"
@@ -78,7 +79,7 @@ func TestRecentKeepsOnlyWantedForms(t *testing.T) {
 
 func TestEarningsFilingIncludesPressRelease(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		docs, err := sec.New("t@example.com", &sectest.SEC{}).Documents(t.Context(),
+		docs, _, err := sec.New("t@example.com", &sectest.SEC{}).Documents(t.Context(),
 			sec.Filing{Accession: sectest.EarningsAccession, CIK: 1, Form: "8-K", PrimaryDoc: "main.htm"})
 		if err != nil {
 			t.Fatal(err)
@@ -97,6 +98,25 @@ func TestEarningsFilingIncludesPressRelease(t *testing.T) {
 		wantRelease := "Demo Motors lowers its full-year forecast\n\nRevenue $ 4.1 billion\nDeliveries 81,000\n\n“Demand was weaker than we planned for,” said the chief executive."
 		if docs[1].Text != wantRelease {
 			t.Errorf("release text:\n%q\nwant\n%q", docs[1].Text, wantRelease)
+		}
+	})
+}
+
+func TestAcceptedTimeComesFromTheFilingPage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := sec.New("t@example.com", &sectest.SEC{})
+		recent, err := c.Recent(t.Context(), 1, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 4:05 pm in New York is a different UTC hour in winter and in summer.
+		for _, i := range []int{0, 9} {
+			f := recent[i]
+			want := f.FilingDate + map[int]string{0: "T21:05:12Z", 9: "T20:05:12Z"}[i]
+			_, at, err := c.Documents(t.Context(), f)
+			if err != nil || at.UTC().Format(time.RFC3339) != want {
+				t.Errorf("%s: got %v, %v; want %s", f.Form, at.UTC(), err, want)
+			}
 		}
 	})
 }

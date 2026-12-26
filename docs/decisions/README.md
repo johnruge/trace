@@ -40,3 +40,11 @@ plain files are simple for Caddy to serve.
 Filings are messy HTML. We save the original for proof and a cleaned copy for
 reading and matching. The cost: an extraction bug could change what a quote is
 compared with, so the original is kept and text can be rebuilt from it.
+
+## 9. Acceptance times come from the filing's own page
+Whether a filing came out before or after the 4 pm close decides which day's
+price it can explain. The SEC's filing list has a time for each filing, but
+[people comparing it with the SEC's own pages](https://github.com/dgunning/edgartools/issues/1501)
+found it hours off for some companies, by an amount that changes. So we read
+"Accepted" on the filing's page, which is in New York time. The cost: one more
+request for each new 10-Q and 10-K. **Reconsider** if the SEC fixes the list.
