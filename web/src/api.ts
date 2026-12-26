@@ -7,7 +7,7 @@ export type Filing = {
   accession: string;
   form: string;
   filingDate: string;
-  acceptedAt: string | null; // null if saved before Trace recorded it
+  acceptedAt?: string | null; // null if saved before Trace recorded it, missing from an older server
   items: string[];
   sourceUrl: string;
   documents: DocumentInfo[];

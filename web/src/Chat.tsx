@@ -135,7 +135,7 @@ function Answer({ result, openDoc, onOpen }: { result: LookupResult; openDoc: nu
               <div className="what">{describe(f.form, f.items)}</div>
               <div className="meta">
                 Filed {formatDate(f.filingDate)} ·{" "}
-                {f.acceptedAt !== null && `Accepted ${formatTime(f.acceptedAt)} · `}
+                {f.acceptedAt && `Accepted ${formatTime(f.acceptedAt)} · `}
                 <a href={f.sourceUrl} target="_blank" rel="noreferrer">View on sec.gov</a>
               </div>
               <div className="docs">
