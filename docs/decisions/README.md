@@ -7,6 +7,10 @@ Serving pages and downloading filings happen in the same program. It is simpler
 to run and debug. The cost: a long lookup is tied to your open page, so closing
 it stops the work. **Reconsider** in phase 4, when a worker takes over long jobs.
 
+The queue for that worker is a Postgres table, not a separate queue program: one
+less thing to run, back up and secure. The cost: workers ask for work every two
+seconds instead of being told. **Reconsider** if many workers share the queue.
+
 ## 2. The SEC rate limit lives in memory
 All callers share one limiter that leaves 220 ms between requests. At 200 ms,
 six could land within one second. The cost: a second copy of the program would

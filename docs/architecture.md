@@ -27,6 +27,18 @@ flowchart TD
 Each document keeps the original file, its SHA-256 fingerprint and the extracted
 text. Later, quotes will be checked against that saved text.
 
+## Runs and saved steps (phase 4, not used by the site yet)
+
+A run is one question for the agent. It waits in a Postgres table until a worker
+takes it. The code is in `internal/core/runs`.
+
+- Each finished step is saved with what it returned. After a crash or restart,
+  the next worker reuses the saved steps and does only the rest.
+- A worker holds a run for five minutes, and every saved step starts that again.
+  If the time runs out, another worker may take the run, and the first one can no
+  longer save anything to it.
+- A run that stops its worker three times is marked as failed.
+
 ## Where the code lives
 
 | Folder | Job |
