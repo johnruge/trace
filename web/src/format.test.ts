@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describe, documentLabel, formatDate } from "./format.ts";
+import { describe, documentLabel, formatDate, formatTime } from "./format.ts";
 
 test("dates keep their day in every time zone", () => {
   for (const zone of ["America/Los_Angeles", "Asia/Tokyo"]) {
     process.env.TZ = zone;
     assert.equal(formatDate("2026-03-01"), "Mar 1, 2026");
   }
+});
+
+test("times are shown in New York time, in winter and summer", () => {
+  process.env.TZ = "Asia/Tokyo";
+  assert.equal(formatTime("2026-12-28T21:05:12Z"), "Dec 28, 4:05 PM ET");
+  assert.equal(formatTime("2026-08-28T20:05:12Z"), "Aug 28, 4:05 PM ET");
 });
 
 test("filings are described in plain words", () => {

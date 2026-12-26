@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, api, type LookupResult } from "./api.ts";
 import { DocumentPane } from "./DocumentPane.tsx";
-import { describe, documentLabel, formatDate } from "./format.ts";
+import { describe, documentLabel, formatDate, formatTime } from "./format.ts";
 
 type Turn = { id: number; question: string } & (
   | { state: "working" }
@@ -135,6 +135,7 @@ function Answer({ result, openDoc, onOpen }: { result: LookupResult; openDoc: nu
               <div className="what">{describe(f.form, f.items)}</div>
               <div className="meta">
                 Filed {formatDate(f.filingDate)} ·{" "}
+                {f.acceptedAt !== null && `Accepted ${formatTime(f.acceptedAt)} · `}
                 <a href={f.sourceUrl} target="_blank" rel="noreferrer">View on sec.gov</a>
               </div>
               <div className="docs">
