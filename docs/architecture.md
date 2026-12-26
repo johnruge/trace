@@ -33,7 +33,7 @@ text. Later, quotes will be checked against that saved text.
 |---|---|
 | `internal/core` | Login, web API basics, safe fetching. Knows nothing about stocks. |
 | `internal/stockpack` | SEC client, saved filings and their API routes |
-| `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used by the site until there are prices. |
+| `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used by the site until there are prices. [How well it does](move-report.md) on invented examples. |
 | `internal/store`, `migrations` | Database connection and tables |
 | `internal/app`, `cmd/server` | Settings, startup and clean shutdown |
 | `web` | The chat page |

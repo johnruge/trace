@@ -2,12 +2,15 @@ export TEST_DATABASE_ADMIN_URL := postgres://postgres:test-only@127.0.0.1:55432/
 export TEST_REQUIRE_DB := 1
 GITLEAKS := zricethezav/gitleaks:v8.30.1
 
-.PHONY: setup up test test-go test-web test-db check fmt lint vuln secrets web images
+.PHONY: setup up report test test-go test-web test-db check fmt lint vuln secrets web images
 
 setup:   ## create .env
 	./scripts/setup.sh
 up:      ## run everything at http://localhost:8080
 	docker compose up --build
+
+report:  ## rewrite docs/move-report.md after changing the price move rules or questions
+	go test ./internal/stockpack/moves -run TestReport -count=1 -update
 
 test: test-go test-web ## never contacts the real SEC
 test-db:
