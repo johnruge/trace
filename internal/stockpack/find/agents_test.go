@@ -201,6 +201,9 @@ func TestOpenAPIMatchesReply(t *testing.T) {
 				}
 			}
 			for _, f := range reflect.VisibleFields(typ) {
+				if !f.IsExported() { // never sent
+					continue
+				}
 				name, options, _ := strings.Cut(f.Tag.Get("json"), ",")
 				field, ok := s.Properties[name]
 				if !ok || field.Description == "" {

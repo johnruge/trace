@@ -201,7 +201,7 @@ Tesla shareholders’ equity => TSLA =equity
 Tesla inventories => TSLA =inventory
 Tesla form 4 => TSLA [4] unsupported_form
 AWS S3 outage => AMZN [aws, s3, outage]
-largest companies by revenue => =revenue [largest] everyone
+largest companies by revenue => =revenue everyone
 capital structure => [capital, structure] no_company <$COF>
 target earnings => earnings [target] no_company <$TGT earnings>
 C revenue => C =revenue
@@ -283,3 +283,9 @@ Meta revenue per user => META =revenue [user]
 Tesla biggest revenue quarter ever => TSLA =revenue
 Walmart cash as of January 31, 2025 => WMT =cash (covers Q1 2025)
 Tesla revenue per share => TSLA [revenue per share]
+
+# "Full year" is a date only for figures and annual reports
+Tesla full year results => TSLA earnings
+Tesla full year guidance => TSLA guidance
+Tesla highest revenue => TSLA =revenue
+Tesla record revenue 2024 => TSLA =revenue (covers 2024)

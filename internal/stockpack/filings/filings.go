@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"time"
 	"unicode/utf8"
 
@@ -205,7 +206,7 @@ type Info struct {
 // that no character is cut. at is where it really starts, total how long all of it
 // is. Only that part is read from the database, since a whole one can be large.
 func (l *Library) Text(ctx context.Context, id int64, start, most int) (i Info, text string, at, total int, err error) {
-	start = max(start, 0)
+	start = min(max(start, 0), math.MaxInt32) // the most that the database can count to
 	var part []byte
 	i, err = l.document(ctx, id, `octet_length(d.body_text),
 		substring(convert_to(d.body_text, 'UTF8') from greatest(least($2, octet_length(d.body_text)) - 3, 0) + 1 for $3 + 6)`,

@@ -2,6 +2,7 @@ package find
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -296,5 +297,95 @@ func TestOverHTTP(t *testing.T) {
 	}
 	if !limited {
 		t.Error("searching has no limit")
+	}
+}
+
+// Saved results are shown while newer ones are on their way, but never as final.
+func TestOldResultsAreNotFinal(t *testing.T) {
+	t.Parallel()
+	fake := &sectest.SEC{}
+	s := service(t, fake)
+	questions := []string{"Demo Motors leadership", "DEMO revenue"}
+	for _, q := range questions {
+		search(t, s, q)
+	}
+	open := make(chan struct{})
+	fake.Before = func(*http.Request) int { <-open; return 0 }
+	defer close(open)
+	s.Now = func() time.Time { return time.Now().Add(3 * time.Hour) }
+	for _, q := range questions {
+		r, err := s.Find(t.Context(), anyone, Asked{Q: q}, 200*time.Millisecond)
+		if err != nil || r.Status != Fetching || r.RetryAfter == 0 || len(r.Results) == 0 {
+			t.Errorf("%s: %s, %d results, %v", q, r.Status, len(r.Results), err)
+		}
+	}
+}
+
+// Ordinary dates can lead to the wrong year, so they must not be used too early.
+func TestAFiscalYearWaitsForItsDates(t *testing.T) {
+	t.Parallel()
+	open := make(chan struct{})
+	s := service(t, &sectest.SEC{Before: func(r *http.Request) int {
+		if strings.Contains(r.URL.Path, "companyfacts") {
+			<-open
+		}
+		return 0
+	}})
+	const q = "DEMO risks fiscal 2025"
+	r, err := s.Find(t.Context(), anyone, Asked{Q: q}, 300*time.Millisecond)
+	if err != nil || r.Status != Fetching || len(r.Results) != 0 || strings.Contains(r.Note, "ordinary dates") {
+		t.Errorf("while waiting: %s, %d results, %q, %v", r.Status, len(r.Results), r.Note, err)
+	}
+	close(open)
+	if r = search(t, s, q); r.Status == Fetching || len(r.Results) == 0 || strings.Contains(r.Note, "ordinary dates") {
+		t.Errorf("asked again: %s, %d results, %q", r.Status, len(r.Results), r.Note)
+	}
+}
+
+func TestAFullLineIsNotAFinalAnswer(t *testing.T) {
+	t.Parallel()
+	fake := &sectest.SEC{}
+	s := service(t, fake)
+	if _, err := s.Library.Companies(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Library.WantList(anyone, 1).Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	open := make(chan struct{})
+	defer close(open)
+	fake.Before = func(*http.Request) int { <-open; return 0 }
+	for i := range 12 {
+		s.Library.WantFiling(anyone, sec.Company{CIK: 9, Name: "Other"}, sec.Filing{CIK: 9, Accession: fmt.Sprintf("0000000009-26-%06d", i), FilingDate: "2026-01-01"})
+	}
+	r, err := s.Find(t.Context(), anyone, Asked{Q: "Demo Motors leadership"}, 200*time.Millisecond)
+	if err != nil || r.Status != Fetching || r.RetryAfter != retryBusy || len(r.Searched.Failed) != 0 {
+		t.Errorf("%s, retry after %d, %v", r.Status, r.RetryAfter, err)
+	}
+}
+
+func TestAFirstStartDoesntHoldUpSearches(t *testing.T) {
+	t.Parallel()
+	open := make(chan struct{})
+	defer close(open)
+	s := service(t, &sectest.SEC{Before: func(*http.Request) int { <-open; return 0 }})
+	go s.Library.Companies(t.Context())
+	time.Sleep(100 * time.Millisecond)
+	type answer struct {
+		r   Reply
+		err error
+	}
+	got := make(chan answer, 1)
+	go func() {
+		r, err := s.Find(t.Context(), anyone, Asked{Q: "DEMO risks"}, 200*time.Millisecond)
+		got <- answer{r, err}
+	}()
+	select {
+	case a := <-got:
+		if a.err != nil || a.r.Status != Fetching {
+			t.Errorf("%s, %v", a.r.Status, a.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the search waited for the company list")
 	}
 }

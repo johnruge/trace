@@ -40,8 +40,11 @@ const shortSection = 600
 var noChange = regexp.MustCompile(`(?i)\bno (?:other )?(?:important|material|significant) (?:changes?|developments?)\b`)
 
 // disclaimer is the standard warning in press releases. It mentions every topic,
-// and says nothing about any.
+// and says nothing about any, unless it is part of a passage with real numbers.
 var disclaimer = regexp.MustCompile(`(?i)forward-looking (?:statement|information)|risks,? (?:and )?uncertainties|private securities litigation reform act`)
+
+// amount is a sum of money or a percentage.
+var amount = regexp.MustCompile(`(?i)[$€£]\s?\d|\d\s?(?:%|percent\b|[mb]illion\b)`)
 
 // noteHeading starts a note to the accounts. In a list of contents it ends in a
 // page number, and isn't one.
@@ -101,7 +104,7 @@ func Search(text string, q Query, limit int) (found []Passage, note string) {
 	parts := sections(text, form)
 	parts, note = choose(parts, keys, form, q)
 	all := candidates(text, parts, keys, topic, terms, jobs[q.Job])
-	kept := rank(text, all, terms)
+	kept := rank(text, all, terms, strings.HasPrefix(form, "10-"))
 	if len(kept) == 0 {
 		if len(parts) > 0 {
 			note = join(note, nothing(len(terms) > 0))
@@ -236,8 +239,9 @@ func candidates(text string, parts []section, keys []string, topic topics.Topic,
 
 // rank scores the passages and drops those that don't match. Rare words count
 // more, so "the" hardly counts. The total is a share of what a perfect passage
-// would get, so long and short documents can be compared.
-func rank(text string, all []candidate, terms []term) []candidate {
+// would get, so long and short documents can be compared. In a report's own
+// section on the topic, words from the standard warning are the answer.
+func rank(text string, all []candidate, terms []term, report bool) []candidate {
 	weights := make([]float64, len(terms))
 	total := 0.0
 	for j := range terms {
@@ -264,12 +268,15 @@ func rank(text string, all []candidate, terms []term) []candidate {
 	}
 	var kept []candidate
 	for _, c := range all {
-		if len(terms) == 0 && disclaimer.MatchString(text[c.start:c.end]) {
+		warning := len(terms) == 0 && !(report && c.asked) && disclaimer.MatchString(text[c.start:c.end])
+		if warning && !amount.MatchString(text[c.start:c.end]) {
 			continue
 		}
 		if len(terms) > 0 && (c.hits == 0 || !aboutSection[c.section]) || len(terms) == 0 && !c.about {
 			continue
 		}
+		// The warning can be so long that it is split, and only one part says what it is.
+		warning = warning || len(terms) == 0 && !(report && c.asked) && disclaimer.MatchString(paragraphAround(text, c.start, c.end))
 		c.score = 10*share(c.hits) + c.event.level
 		if c.about {
 			c.score++
@@ -283,7 +290,7 @@ func rank(text string, all []candidate, terms []term) []candidate {
 		if c.under {
 			c.score++
 		}
-		if noChange.MatchString(text[c.start:c.end]) {
+		if warning || noChange.MatchString(text[c.start:c.end]) {
 			c.score /= 2
 		}
 		if first, _, more := strings.Cut(text[c.start:c.end], "\n"); more && isHeading(first) {
@@ -294,6 +301,20 @@ func rank(text string, all []candidate, terms []term) []candidate {
 	// Stable, so equal scores keep the document's order.
 	slices.SortStableFunc(kept, func(a, b candidate) int { return cmp.Compare(b.score, a.score) })
 	return kept
+}
+
+// paragraphAround returns the whole paragraph that a passage is part of, or as much
+// of it as isn't too long to look through for every passage.
+func paragraphAround(text string, start, end int) string {
+	const most = 4000
+	from, to := max(0, start-most), min(len(text), end+most)
+	if i := strings.LastIndex(text[from:start], "\n\n"); i >= 0 {
+		from += i
+	}
+	if i := strings.Index(text[end:to], "\n\n"); i >= 0 {
+		to = end + i
+	}
+	return text[from:to]
 }
 
 // why says only where the passage is and which words were found. It never says

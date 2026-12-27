@@ -33,7 +33,7 @@ type Service struct {
 	sending sending
 }
 
-const retrySoon = 3 // seconds
+const retrySoon, retryBusy = 3, 10 // seconds
 
 // Find answers a question. What isn't saved yet is downloaded; if that takes
 // longer than wait, it returns what there is so far and the downloads carry on.
@@ -48,6 +48,10 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 	if err != nil {
 		if ctx.Err() != nil {
 			return r, ctx.Err()
+		}
+		if onItsWay(err) {
+			r.fetching(err)
+			return r, nil
 		}
 		s.Log.Warn("no company list", "err", err)
 		r.Status, r.Code, r.Note = Unavailable, "sec_unavailable", "Trace can't reach the SEC's company list right now. Try again in a few minutes."
@@ -94,6 +98,9 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 	}
 	if err != nil {
 		return r, err
+	}
+	if r.stale != nil { // last, so that what is saved has been searched
+		r.fetching(r.stale)
 	}
 	s.explainNothing(&r, list, q)
 	return r, nil
@@ -145,14 +152,16 @@ func (s *Service) list(ctx, deadline context.Context, v filings.Visitor, r *Repl
 			if list, checked, err = s.Library.List(ctx, co.CIK); err != nil {
 				return list, err
 			}
-		} else if checked.IsZero() && errors.Is(failed, filings.ErrWaiting) {
-			r.fetching()
+		} else if checked.IsZero() && onItsWay(failed) {
+			r.fetching(failed)
 			return list, nil
 		} else if checked.IsZero() {
 			r.Status, r.Code = Unavailable, code(failed)
 			r.say("Trace has nothing saved for this company yet. " + filings.Reason(failed))
 			return list, nil
-		} else if !errors.Is(failed, filings.ErrWaiting) {
+		} else if onItsWay(failed) {
+			r.stale = failed
+		} else {
 			r.Status, r.Code = Partial, code(failed)
 			r.say("Newer filings may exist: Trace couldn't check. " + filings.Reason(failed))
 		}
@@ -162,8 +171,18 @@ func (s *Service) list(ctx, deadline context.Context, v filings.Visitor, r *Repl
 	return list, nil
 }
 
-func (r *Reply) fetching() {
-	r.Status, r.RetryAfter = Fetching, retrySoon
+// onItsWay reports whether asking again soon will help: the download is running,
+// or there was no place in the line for it yet.
+func onItsWay(err error) bool {
+	return errors.Is(err, filings.ErrWaiting) || errors.Is(err, filings.ErrBusy)
+}
+
+// fetching tells the reader to ask again. why is an error that is onItsWay.
+func (r *Reply) fetching(why error) {
+	r.Status, r.Code, r.RetryAfter = Fetching, "", retrySoon
+	if errors.Is(why, filings.ErrBusy) {
+		r.RetryAfter = retryBusy
+	}
 	r.say("Trace is getting filings from the SEC. Ask again in a few seconds.")
 }
 
@@ -259,11 +278,12 @@ func (s *Service) figure(ctx, deadline context.Context, v filings.Visitor, r *Re
 			if facts, _, err = s.Library.Figures(ctx, q.Company.CIK); err != nil {
 				return err
 			}
-		case errors.Is(failed, filings.ErrWaiting):
+		case onItsWay(failed):
 			if facts == nil {
-				r.fetching()
+				r.fetching(failed)
 				return nil
 			}
+			r.stale = failed
 		case errors.Is(failed, figures.ErrNoFigures) || errors.Is(failed, fetch.ErrNotFound):
 			r.say("The SEC has no machine-readable figures for this company, so these are passages.")
 			return nil
@@ -308,6 +328,10 @@ type hit struct {
 func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
 	if p := q.Period; p != nil && p.Fiscal && p.Year > 0 {
 		exact, err := s.fiscalDates(ctx, deadline, v, list, q)
+		if onItsWay(err) { // other dates could lead to the wrong year
+			r.fetching(err)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -341,7 +365,7 @@ func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *
 
 	leave, err := s.place(ctx)
 	if errors.Is(err, filings.ErrBusy) {
-		r.Status, r.Code, r.RetryAfter = Unavailable, "busy", 10
+		r.Status, r.Code, r.RetryAfter = Unavailable, "busy", retryBusy
 		r.say("Many people are searching right now. Try again in a moment.")
 		return nil
 	} else if err != nil {
@@ -376,7 +400,8 @@ func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *
 				res := about(f)
 				res.Kind, res.Why, res.OutsidePeriod, res.SourceURL = "passage", p.Why, c.outside, f.IndexURL()
 				res.DocumentID, res.DocumentType, res.TraceURL = d.ID, d.Type, s.link(d.ID, p.Start, p.End, question)
-				res.Text, res.Section, res.FromTable, res.StartByte, res.EndByte = d.Text[p.Start:p.End], p.Section, p.FromTable, p.Start, p.End
+				// A copy, or the reply would keep the whole document in memory.
+				res.Text, res.Section, res.FromTable, res.StartByte, res.EndByte = strings.Clone(d.Text[p.Start:p.End]), p.Section, p.FromTable, p.Start, p.End
 				found = append(found, hit{res, p.Score, strings.HasPrefix(f.Form, "10-"), p.HasJob})
 			}
 		}
@@ -419,21 +444,36 @@ func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *
 }
 
 // fiscalDates finds the real days of a company's own year or quarter: Nvidia's
-// fiscal 2025 began in January 2024. It returns nil if they can't be found.
+// fiscal 2025 began in January 2024. It returns nil if they can't be found, and an
+// error that is onItsWay if they may be soon.
 func (s *Service) fiscalDates(ctx, deadline context.Context, v filings.Visitor, list sec.List, q ask.Question) (*ask.Period, error) {
 	facts, checked, err := s.Library.Figures(ctx, q.Company.CIK)
-	if err == nil && filings.FiguresAreOld(list, checked) && s.Library.WantFigures(v, q.Company.CIK).Wait(deadline) == nil {
-		facts, _, err = s.Library.Figures(ctx, q.Company.CIK)
-	}
-	if err != nil || facts == nil {
+	if err != nil {
 		return nil, err
 	}
-	p := *q.Period
-	var ok bool
-	if p.From, p.To, ok = facts.Dates(p.Year, p.YearTo, p.Quarter); !ok {
-		return nil, nil
+	var failed error
+	if filings.FiguresAreOld(list, checked) {
+		failed = s.Library.WantFigures(v, q.Company.CIK).Wait(deadline)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if failed == nil {
+			if facts, _, err = s.Library.Figures(ctx, q.Company.CIK); err != nil {
+				return nil, err
+			}
+		}
 	}
-	return &p, nil
+	if facts != nil { // old ones will do: a period that is over keeps its dates
+		p := *q.Period
+		var ok bool
+		if p.From, p.To, ok = facts.Dates(p.Year, p.YearTo, p.Quarter); ok {
+			return &p, nil
+		}
+	}
+	if onItsWay(failed) {
+		return nil, failed
+	}
+	return nil, nil
 }
 
 // gather downloads those of the filings that aren't saved, and returns which are now.
@@ -448,7 +488,7 @@ func (s *Service) gather(ctx, deadline context.Context, v filings.Visitor, r *Re
 			jobs[f.Accession] = s.Library.WantFiling(v, co, f)
 		}
 	}
-	waiting := false
+	var waiting error
 	for _, f := range fs {
 		j := jobs[f.Accession]
 		if j == nil {
@@ -460,8 +500,10 @@ func (s *Service) gather(ctx, deadline context.Context, v filings.Visitor, r *Re
 			return nil, ctx.Err()
 		case err == nil:
 			saved[f.Accession] = true
-		case errors.Is(err, filings.ErrWaiting):
-			waiting = true
+		case onItsWay(err):
+			if waiting == nil || errors.Is(err, filings.ErrWaiting) {
+				waiting = err
+			}
 		default:
 			r.Searched.Failed = append(r.Searched.Failed, Missing{f.Form, f.FilingDate, f.IndexURL(), filings.Reason(err)})
 			r.Status, r.Code = Partial, code(err)
@@ -471,8 +513,8 @@ func (s *Service) gather(ctx, deadline context.Context, v filings.Visitor, r *Re
 	if len(r.Searched.Failed) > 0 {
 		r.say(fmt.Sprintf("%d of the filings couldn't be read, so something may be missing.", len(r.Searched.Failed)))
 	}
-	if waiting {
-		r.fetching()
+	if waiting != nil {
+		r.fetching(waiting)
 	}
 	return saved, nil
 }

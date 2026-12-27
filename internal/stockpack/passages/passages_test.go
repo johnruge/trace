@@ -396,3 +396,39 @@ func TestDisclaimersAreNotNews(t *testing.T) {
 		t.Errorf("%+v", found)
 	}
 }
+
+// The words of the standard warning can also be part of an answer.
+func TestAnswersWithDisclaimerWordsAreKept(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		text, want string
+		q          Query
+	}{
+		"guidance with numbers": {
+			"Demo Motors Reports Results\n\nRevenue was $4 billion.\n\nBusiness Outlook\n\nFor the fourth quarter, the company expects revenue of $5.0 billion to $5.2 billion. This outlook is a forward-looking statement and actual results may differ.\n\nAbout Demo\n\nWe make cars.",
+			"$5.0 billion", Query{Form: "8-K", Kind: "EX-99.1", Items: []string{"2.02"}, Topic: "guidance"}},
+		"the risks section of a 10-Q": {
+			"PART II\n\nItem 1. Legal Proceedings\n\nNone to report here.\n\nItem 1A. Risk Factors\n\nThere have been no material changes to the risks and uncertainties described in our Annual Report on Form 10-K, except that new tariffs on battery cells now raise our costs.\n\nItem 6. Exhibits\n\nSee the index.",
+			"new tariffs", Query{Form: "10-Q", Kind: "10-Q", Topic: "risks"}},
+	} {
+		found, note := Search(tc.text, tc.q, 5)
+		if len(found) == 0 || !strings.Contains(tc.text[found[0].Start:found[0].End], tc.want) {
+			t.Errorf("%s: %d passages, %q", name, len(found), note)
+		}
+	}
+}
+
+func TestAllOfALongDisclaimerComesLast(t *testing.T) {
+	t.Parallel()
+	const middle = "our outlook, guidance and expectations about demand; "
+	for _, warning := range []string{
+		"Forward-looking statements in this release include: " + strings.Repeat(middle, 60),
+		"Certain statements in this release, such as " + strings.Repeat(middle, 60) + "are forward-looking statements.",
+	} {
+		text := "EX-99.1 Document\n\n" + warning + "\n\nOutlook\n\nAcme expects revenue of $5 billion next year."
+		found, _ := Search(text, Query{Form: "8-K", Kind: "EX-99.1", Topic: "guidance"}, 5)
+		if len(found) == 0 || !strings.Contains(text[found[0].Start:found[0].End], "$5 billion") {
+			t.Errorf("%.30s: %+v", warning, found)
+		}
+	}
+}

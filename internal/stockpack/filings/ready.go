@@ -47,11 +47,17 @@ func (l *Library) companies(ctx context.Context) (*sec.Index, []sec.Company, err
 		}
 	}
 	if n.index == nil { // never downloaded: this once, everyone has to wait
-		if err := l.wantCompanies().Wait(ctx); err != nil {
+		job := l.wantCompanies()
+		n.mu.Unlock() // so that each waits only as long as they want to
+		err := job.Wait(ctx)
+		n.mu.Lock()
+		if err != nil {
 			return nil, nil, err
 		}
-		if err := l.loadCompanies(ctx); err != nil {
-			return nil, nil, err
+		if n.index == nil {
+			if err := l.loadCompanies(ctx); err != nil {
+				return nil, nil, err
+			}
 		}
 	} else if time.Since(n.checked) > companiesLife && time.Since(n.looked) > time.Minute {
 		n.looked = time.Now()

@@ -277,6 +277,9 @@ func TestPartsOfATextCutNoCharacter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, part, at, _, err := l.Text(t.Context(), id, 3_000_000_000, 500); err != nil || part != "" || at != len(text) {
+		t.Errorf("from far past the end: %q at %d, %v", part, at, err)
+	}
 	for start := -1; start <= len(text)+2; start++ {
 		for most := 4; most <= len(text)+2; most++ {
 			_, part, at, total, err := l.Text(t.Context(), id, start, most)

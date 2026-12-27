@@ -49,3 +49,19 @@ func TestChoose(t *testing.T) {
 		}
 	}
 }
+
+// "Full year" says which results, not that one announcement is enough.
+func TestFullYearReadsEveryAnnouncement(t *testing.T) {
+	t.Parallel()
+	ix := sec.NewIndex([]sec.Company{{CIK: 1, Ticker: "DEMO", Name: "Demo Motors, Inc."}})
+	list := sec.List{Filings: []sec.Filing{
+		filing("8-K", "2026-12-10", "2026-12-10", "7.01"), filing("8-K", "2026-10-25", "2026-10-25", "2.02"), filing("8-K", "2026-01-25", "2026-01-25", "2.02"),
+	}}
+	for _, about := range []string{"results", "guidance"} {
+		plain := choose(list, ask.Read(ix, "DEMO "+about, ask.Given{}, sectest.Day), sectest.Day)
+		full := choose(list, ask.Read(ix, "DEMO full year "+about, ask.Given{}, sectest.Day), sectest.Day)
+		if len(full.filings) < 2 || len(full.filings) != len(plain.filings) {
+			t.Errorf("%s: %d filings, but %d for the full year", about, len(plain.filings), len(full.filings))
+		}
+	}
+}

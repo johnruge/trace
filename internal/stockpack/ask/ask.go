@@ -6,6 +6,7 @@
 package ask
 
 import (
+	"bytes"
 	"regexp"
 	"slices"
 	"strings"
@@ -249,9 +250,13 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 		q.word(figurePhrase(q.Figure))
 		q.Figure = ""
 	}
+	record := false
 	if q.Figure != "" {
-		if recordRE.Match(t.low) {
-			q.note("Trace can't look for the largest or smallest figure. This is only the one for the time shown.")
+		for _, m := range recordRE.FindAllIndex(t.low, -1) {
+			if !bytes.HasPrefix(t.low[m[1]:], []byte(" date")) { // of a dividend
+				record = true
+				t.cut(m[0], m[1])
+			}
 		}
 		// "Revenue per user" isn't revenue, so the other word must be found.
 		for _, m := range perRE.FindAllSubmatchIndex(t.low, -1) {
@@ -260,7 +265,8 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 		}
 	}
 	every := q.dropFiller(t)
-	if fullYear && every == "" {
+	// "Full year guidance" is about a year that isn't over, so it isn't a date.
+	if fullYear && every == "" && (q.Figure != "" || q.Form == "10-K") {
 		every = "year"
 	}
 	if threeMonths && every == "" {
@@ -279,6 +285,10 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 		if w.text = strings.Trim(w.text, "'"); len(w.text) > 1 || w.text >= "0" && w.text <= "9" {
 			q.word(w.text)
 		}
+	}
+
+	if record && len(q.Words) == 0 {
+		q.note("Trace can't look for the largest or smallest figure. This is only the one for the time shown.")
 	}
 
 	companies := distinct(found)

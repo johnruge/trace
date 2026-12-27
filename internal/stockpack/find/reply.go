@@ -32,6 +32,10 @@ type Reply struct {
 	Suggestions []ask.Suggestion `json:"suggestions"`
 	RetryAfter  int              `json:"retryAfter,omitempty"` // seconds
 	Demo        bool             `json:"demo,omitempty"`       // the companies are invented
+
+	// stale is why a newer list or newer figures aren't here yet, if they are on
+	// their way.
+	stale error
 }
 
 // Understood shows how the question was read, so a wrong reading is easy to see.
