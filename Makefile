@@ -15,6 +15,8 @@ report:  ## rewrite docs/move-report.md after changing the price move rules or q
 test: test-go test-web ## never contacts the real SEC
 test-db:
 	docker compose -f compose.test.yaml up -d --wait
+	@# A real site allows the app 20 connections. The tests start many copies at once.
+	docker compose -f compose.test.yaml exec -T db psql -qU postgres -c 'ALTER ROLE trace_app CONNECTION LIMIT 150'
 test-go: test-db
 	go test -race ./...
 test-web:
