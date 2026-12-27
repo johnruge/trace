@@ -105,7 +105,7 @@ The reasons behind the code are in [decisions](decisions/README.md).
 
 ## Phase 4: the agent
 
-Built and tested, but not joined together yet:
+Done:
 
 - [x] **4.1 Job queue and saved steps.**
 - [x] **4.2 Stop a run and follow its steps.**
@@ -115,8 +115,6 @@ Built and tested, but not joined together yet:
 - [x] **4.6 The agent loop.**
 - [x] **4.7 Tools to list and search saved filings.**
 - [x] **4.8 Tests that start the whole server.**
-
-Next, with a scripted stand-in for the model:
 
 - [x] **4.9 Save the agent's work as steps.** Every model call and lookup goes
   through `runs.Step`. A lookup saves the source's ID and what was shown, not
@@ -132,10 +130,10 @@ Next, with a scripted stand-in for the model:
 - [x] **4.12 Start a run.** A route behind login that adds a question to the queue,
   with a limit on how many can wait. If no model is set, it says so and adds
   nothing. (needs 4.11)
-- [ ] **4.13 Watch it work.** The page shows steps as they finish, has a Stop
+- [x] **4.13 Watch it work.** The page shows steps as they finish, has a Stop
   button, and still shows the run after a refresh. Only the demo uses the stand-in
   model, and the page says so. (needs 4.12)
-- [ ] **4.14 Show the answer.** Each claim with its quotes; clicking one opens the
+- [x] **4.14 Show the answer.** Each claim with its quotes; clicking one opens the
   filing at that place. "No evidence found" is a normal answer. Causes are always
   "likely". (needs 4.13)
 - [x] **4.15 The model client.** Speaks the OpenAI format, set by `MODEL_URL`,
@@ -149,7 +147,8 @@ Next, with a scripted stand-in for the model:
 
 Then, with a real model:
 
-- [ ] **4.17 Turn it on.** Write the prompts and try real questions. (needs D6,
+- [ ] **4.17 Turn it on.** Try real questions, and improve the first prompts in
+  `internal/core/model/agent.go`. (needs D6,
   4.14, 4.16) *By hand: add the key, and read the first answers closely.*
 - [ ] **4.18 Score the agent.** On the questions from phase 3: the rules, the agent,
   and the same model without tools. Include moves from after the model was trained.
@@ -161,7 +160,8 @@ Then, with a real model:
 - [ ] **5.1 Understand the question.** Work out the dates too, and show what was
   understood. The company is already found by rules (`internal/stockpack/sec/find.go`),
   which ask when it isn't clear; let the model help where they fail. (needs 4.17)
-- [ ] **5.2 Follow-ups.** Save conversations, so "what about last year?" works.
+- [ ] **5.2 Follow-ups.** So that "what about last year?" works. Conversations are
+  saved, and the agent sees the three questions before; try it with a real model.
   (needs 5.1)
 - [ ] **5.3 Score 40 questions.** Including ones Trace should refuse or can't
   answer. (needs 5.1) *By hand: write or approve the questions.*

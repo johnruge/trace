@@ -1,16 +1,22 @@
 # Trace
 
-An open-source research agent that shows its evidence. Its first question will
-be "why did this stock move?"
+An open-source research agent that shows its evidence. Its first question is
+"why did this stock move?"
 
 The goal: **every claim links to a real quote you can check, and Trace tells you
 how strong the evidence is.** It does not claim to prove why a price moved.
 
 ## What works today
 
-Phase 1 of 8. Log in, enter a stock ticker, and read the company's 10 most
-recent 8-K, 10-Q and 10-K filings, including 8-K press releases. There is no AI
-in it yet, and it can't answer questions about price moves.
+- **Read filings.** Enter a stock ticker to see the company's 10 most recent 8-K,
+  10-Q and 10-K filings, including 8-K press releases.
+- **Ask a question.** An AI model that you choose searches those filings and makes
+  claims. Trace removes every claim whose quote isn't really in the filing, or that
+  a second check says it doesn't support. Click a quote to see it in the filing.
+
+**Not yet:** this has only been tested with a scripted stand-in, never with a real
+model. There are no share prices or news, so Trace doesn't know whether or when a
+price moved. The second check is itself a model, and can be wrong.
 
 ## Run it
 
@@ -20,12 +26,21 @@ You need Docker with Compose.
 2. `docker compose up --build`
 3. Open http://localhost:8080
 
-To look around with invented data and no contact with the SEC, run this instead
-of step 2, then look up `DEMO`:
+To look around with invented data, no SEC, no AI and no cost, run this instead of
+step 2, then ask "Why did Demo Motors fall?":
 
     docker compose -f compose.yaml -f compose.demo.yaml up --build
 
 Your data stays in a Docker volume. `docker compose down` keeps it.
+
+## Answer questions
+
+Trace only looks up tickers until you add a model to `.env`. Any server that speaks
+the OpenAI chat format works, hosted or on your own computer. [.env.example](.env.example)
+lists the settings. You must also say what the model costs and the most it may spend
+on one question and in 24 hours; without those limits, no model is called.
+
+Your questions and parts of the filings are sent to that model's server.
 
 ## Back it up
 

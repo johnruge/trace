@@ -34,6 +34,30 @@ export type DocumentText = {
   text: string;
 };
 
+export type RunStatus = "queued" | "running" | "done" | "failed" | "stopped";
+export const isOver = (s: RunStatus) => s !== "queued" && s !== "running";
+
+export type Progress = {
+  id: number;
+  question: string;
+  status: RunStatus;
+  problem: string | null; // why it failed
+  follows: number | null; // the question this one follows up
+  steps: { name: string; saved_at: string }[];
+};
+
+// start and end count bytes of the document's text, not characters.
+export type Quote = { source: string; title: string; url: string; text: string; start: number; end: number };
+
+export type Answer = {
+  about: string;
+  warning?: string;
+  claims: { text: string; quotes: Quote[] }[];
+  removed: { text: string; problem: string }[];
+};
+
+export type EarlierRun = { id: number; question: string; status: RunStatus; follows: number | null };
+
 export class ApiError extends Error {
   code: string;
   constructor(code: string, message: string) {
@@ -74,5 +98,11 @@ export const api = {
   login: (password: string) => call<void>("POST", "/api/login", { password }),
   logout: () => call<void>("POST", "/api/logout"),
   lookup: (query: string, signal: AbortSignal) => call<LookupResult>("POST", "/api/filings/lookup", { query }, signal),
+  model: () => call<{ name: string; standIn: boolean }>("GET", "/api/model"),
+  runs: () => call<{ runs: EarlierRun[] }>("GET", "/api/runs"),
+  ask: (question: string, follows: number | null) => call<{ id: number }>("POST", "/api/runs", { question, follows }),
+  run: (id: number, signal?: AbortSignal) => call<Progress>("GET", `/api/runs/${id}`, undefined, signal),
+  answer: (id: number, signal?: AbortSignal) => call<Answer>("GET", `/api/runs/${id}/answer`, undefined, signal),
+  stop: (id: number) => call<void>("POST", `/api/runs/${id}/stop`),
   document: (id: number, signal: AbortSignal) => call<DocumentText>("GET", `/api/documents/${id}`, undefined, signal),
 };

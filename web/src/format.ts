@@ -61,3 +61,37 @@ export function describe(form: string, items: string[]): string {
 export function documentLabel(type: string): string {
   return type.startsWith("EX-99") ? `Exhibit ${type.slice(3)}` : `Main document`;
 }
+
+// A ticker is looked up; anything else is a question.
+export function isTicker(text: string): boolean {
+  return /^\$?[a-z][a-z0-9]{0,5}([.-][a-z0-9]{1,3})?$/i.test(text.trim());
+}
+
+// What a finished step did, or null for steps that say little on their own.
+export function describeStep(name: string): string | null {
+  const [, tool, input = ""] = /^Look up \(\d+\): (\S+) ?(.*)$/.exec(name) ?? [];
+  if (tool === "list_filings") return `Listed the saved filings of ${input}`;
+  if (tool === "search_document") {
+    const [, id, words] = /^(\S+) ?(.*)$/.exec(input) ?? [];
+    return words ? `Searched document ${id} for “${words}”` : `Read the start of document ${id}`;
+  }
+  if (tool) return `Looked up ${input}`;
+  switch (name.replace(/ \(\d+\)$/, "")) {
+    case "Get the newest filings": return "Got the newest filings";
+    case "Draft the claims": return "Drafted claims with quotes";
+    case "Check that quotes support a claim": return "Checked that the quotes support a claim";
+    case "Fix a claim": return "Tried to fix a claim";
+    case "Decide what to look up":
+    case "Save the answer": return null;
+  }
+  return name;
+}
+
+// The server counts bytes, but JavaScript counts text differently, so the text is
+// cut as bytes.
+export function cutAtBytes(text: string, start: number, end: number): [string, string, string] {
+  const bytes = new TextEncoder().encode(text);
+  // Without ignoreBOM, a mark at the start of a piece would silently disappear.
+  const read = new TextDecoder("utf-8", { ignoreBOM: true });
+  return [read.decode(bytes.subarray(0, start)), read.decode(bytes.subarray(start, end)), read.decode(bytes.subarray(end))];
+}
