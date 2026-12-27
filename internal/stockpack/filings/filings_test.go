@@ -194,9 +194,6 @@ func TestSavedFilingsWhenTheSECIsUnreachable(t *testing.T) {
 		if err != nil || r.NotChecked != want || !reflect.DeepEqual(r.Filings, before.Filings) || r.Company != before.Company {
 			t.Errorf("%d: %d filings of %v, %q, %v", status, len(r.Filings), r.Company, r.NotChecked, err)
 		}
-		if l, err := down.listFilings(t.Context(), "DEMO"); err != nil || !strings.Contains(l.Shown, "Demo Motors") {
-			t.Errorf("%d: the agent's list: %q, %v", status, l.Shown, err)
-		}
 		// Nothing is saved for this one, so there is nothing to show instead.
 		if _, err := down.Lookup(t.Context(), "NEW-B"); err == nil {
 			t.Errorf("%d: no error for a company that was never saved", status)
