@@ -66,9 +66,9 @@ The reasons behind the code are in [decisions](decisions/README.md).
 
 - [x] **2.1 Backup and restore.**
 - [x] **2.2 Deploy script** that goes back if the new version is unhealthy.
-- [ ] **2.3 Change the password.** One command that replaces only the password hash
-  in `.env`. Today the only way is running setup again, which also replaces the
-  database passwords and locks Trace out of its data.
+- [x] **2.3 Change the password.** One command that replaces only the password hash
+  in `.env`. Running setup again would also replace the database passwords and
+  lock Trace out of its data.
   *Done when:* the new password works, the old one doesn't, old logins end, and
   the data is still there.
 - [ ] **2.4 Build images after each merge.** Once the checks on `main` pass, store

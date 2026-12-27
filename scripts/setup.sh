@@ -18,15 +18,8 @@ case "$contact" in
   *[\'\"\$\\]*) echo "Please leave out quotes, dollar signs and backslashes." >&2; exit 1 ;;
 esac
 
-show_typing() { stty echo 2>/dev/null || true; }
-trap show_typing EXIT INT TERM
-stty -echo 2>/dev/null || true
-printf 'Choose a password for Trace (12 characters or more): '
-read -r password; echo
-printf 'Type it again: '
-read -r again; echo
-show_typing
-[ "$password" = "$again" ] || { echo "Those didn't match." >&2; exit 1; }
+. scripts/ask-password.sh
+ask_password
 
 echo "Building the server (slow the first time)..."
 image=$(docker build --quiet --target server .)
