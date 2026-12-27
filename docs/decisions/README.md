@@ -64,3 +64,16 @@ themselves, which saves keeping a holiday calendar. The closing time is a rule:
 The cost: an 8-K can arrive days after the news it reports, and is then matched
 to a later day than the one the news moved. **Reconsider** when news with its own
 times is added in phase 6, or if the exchanges change their hours.
+
+## 11. Money is set aside before each model call
+A call's cost is known only afterwards, so checking what was already spent could
+let the last call go far over a limit. Trace first records the most the call could
+cost, and corrects it later. A crash leaves the higher number. The day is the last
+24 hours, so the limit can't be spent twice around midnight. The cost: Trace can
+stop a little before the limit is really reached.
+
+## 12. The model answers in plain JSON, not with built-in tool calls
+Many servers support tool calls or fixed answer formats, but each a little
+differently, and local models often don't. Asking for one JSON object works
+everywhere. The cost: a weak model sometimes answers with something else, so Trace
+asks a second time and then gives up. **Reconsider** if that happens often.
