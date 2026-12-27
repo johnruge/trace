@@ -1,5 +1,8 @@
-# Try Trace with invented data, without contacting the SEC. Look up DEMO.
+# Try Trace with invented data: no SEC, no AI model, no cost. Look up DEMO, or ask
+# "Why did DEMO fall?" A stand-in follows a script to answer.
 #   docker compose -f compose.yaml -f compose.demo.yaml up --build
 services:
   server:
+    build: { target: demo }
+  worker:
     build: { target: demo }

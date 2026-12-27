@@ -21,9 +21,9 @@ sql() { docker compose exec -T db psql -qAt -v ON_ERROR_STOP=1 -U "$1" -d trace 
 same() { [ "$2" = "$3" ] || fail "$1: expected '$3', got '$2'"; }
 documents="SELECT name, encode(content, 'hex'), encode(sha256, 'hex'), body_text FROM documents ORDER BY id"
 
-docker compose build --quiet server migrate
+docker compose build --quiet server worker migrate
 ADMIN_PASSWORD_HASH=$(echo "only for this test" | docker compose run --rm -T --no-deps migrate hash-password)
-docker compose up -d --wait server
+docker compose up -d --wait server worker
 
 sql trace_app "INSERT INTO companies VALUES (1, 'Before');
   INSERT INTO filings (accession, cik, form, filing_date, accepted_raw) VALUES ('a-1', 1, '8-K', '2026-01-02', 'x');
@@ -49,7 +49,8 @@ same "after a damaged backup" "$(sql trace_app 'SELECT name FROM companies')" Af
 # Nor may one that loads but can't be updated, and the site must come back.
 if scripts/restore.sh "$work/no-version.dump" >/dev/null 2>&1; then fail "a backup that can't be updated was accepted"; fi
 same "after a failed update" "$(sql trace_app 'SELECT name FROM companies')" After
-docker compose exec -T server /server healthcheck || fail "the server did not come back after a failed update"
+healthy() { for s in server worker; do docker compose exec -T $s /server healthcheck || fail "the $s is not healthy $1"; done; }
+healthy "after a failed update"
 
 scripts/restore.sh "$made"
 same "company" "$(sql trace_app 'SELECT name FROM companies')" Before
@@ -60,5 +61,5 @@ same "databases kept" "$(sql postgres "SELECT count(*) FROM pg_database WHERE da
 same "app's rights" "$(sql postgres "SELECT has_table_privilege('trace_app', 'documents', 'INSERT'),
   has_table_privilege('trace_app', 'documents', 'UPDATE'), has_table_privilege('trace_app', 'documents', 'DELETE'),
   has_database_privilege('public', 'trace', 'CONNECT')")" "t|f|f|f"
-docker compose exec -T server /server healthcheck || fail "the server is not healthy after restoring"
+healthy "after restoring"
 echo "backup test: passed"

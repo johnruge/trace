@@ -23,10 +23,11 @@ if ! docker compose exec -T db pg_restore --username trace_owner --dbname trace_
 fi
 
 old="trace_before_$(date -u +%Y%m%d_%H%M%S)"
-running=$(docker compose ps --quiet --status running server)
-start() { [ -z "$running" ] || docker compose start --wait server; }
+running=$(docker compose ps --services --status running server worker)
+# $running is unquoted to give one name to each argument.
+start() { [ -z "$running" ] || docker compose start --wait $running; }
 trap start EXIT
-[ -z "$running" ] || docker compose stop server
+[ -z "$running" ] || docker compose stop $running
 admin --single-transaction \
       --command "ALTER DATABASE trace RENAME TO $old" \
       --command 'ALTER DATABASE trace_restoring RENAME TO trace'

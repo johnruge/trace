@@ -8,6 +8,7 @@ x-chosen-server: &chosen-server
 
 services:
   server: *chosen-server
+  worker: *chosen-server
   migrate: *chosen-server
   caddy:
     image: "${COMPOSE_PROJECT_NAME}-caddy:current"

@@ -87,10 +87,10 @@ func (f *fake) answerer(db *pgxpool.Pool) *Answerer {
 			}
 			return Document{"8-K of DEMO", "https://www.sec.gov/7", text}, nil
 		},
-		Prepare: func(_ context.Context, questions []string) (string, error) {
+		Prepare: func(_ context.Context, questions []string) (Subject, error) {
 			f.questions = questions
 			f.call("prepare")
-			return "The company is DEMO.", nil
+			return Subject{"Demo (DEMO)", "The company is DEMO.", "Old."}, nil
 		},
 	}
 }
@@ -138,6 +138,7 @@ func TestStoppedAtAnyCallItCarriesOn(t *testing.T) {
 	t.Parallel()
 	db := storetest.New(t)
 	want := Answer{
+		About: "Demo (DEMO)", Warning: "Old.",
 		Claims:  []Claim{{"Demand fell", []Quote{{"7", "8-K of DEMO", "https://www.sec.gov/7", "“Demand was weaker,”", 0, 24}}}},
 		Removed: []Removed{{"It raised its forecast", "the quotes do not support the claim: it says the opposite"}},
 	}
