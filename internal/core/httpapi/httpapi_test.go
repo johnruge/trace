@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -21,6 +22,11 @@ var testLogin = rand.Text()
 
 func site(t *testing.T, origin string) http.Handler {
 	t.Helper()
+	return siteWith(t, origin, func(context.Context) error { return nil })
+}
+
+func siteWith(t *testing.T, origin string, healthy func(context.Context) error) http.Handler {
+	t.Helper()
 	hash, err := auth.HashPassword(testLogin)
 	if err != nil {
 		t.Fatal(err)
@@ -30,12 +36,16 @@ func site(t *testing.T, origin string) http.Handler {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(origin)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h, err := httpapi.New(httpapi.Config{
-		Auth: a, Origin: u, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Healthy: func(context.Context) error { return nil },
+		Auth: a, Origin: u, Log: log,
+		Healthy: healthy,
 		Packs: []func(*http.ServeMux){func(m *http.ServeMux) {
 			m.HandleFunc("GET /api/pack", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "secret") })
 			m.HandleFunc("GET /api/panic", func(http.ResponseWriter, *http.Request) { panic("internal detail") })
+			m.HandleFunc("GET /api/broken", func(w http.ResponseWriter, r *http.Request) {
+				httpapi.Internal(w, r, log, errors.New("internal detail"))
+			})
 		}},
 	})
 	if err != nil {
@@ -133,9 +143,19 @@ func TestErrorsRevealNothing(t *testing.T) {
 	t.Parallel()
 	h := site(t, "https://trace.example")
 	c := login(t, h)
-	w := send(h, "GET", "/api/panic", "", func(r *http.Request) { r.AddCookie(c) })
-	if w.Code != 500 || strings.Contains(w.Body.String(), "internal detail") {
-		t.Errorf("got %d %s", w.Code, w.Body)
+	for _, path := range []string{"/api/panic", "/api/broken"} {
+		w := send(h, "GET", path, "", func(r *http.Request) { r.AddCookie(c) })
+		if w.Code != 500 || strings.Contains(w.Body.String(), "internal detail") {
+			t.Errorf("%s: got %d %s", path, w.Code, w.Body)
+		}
+	}
+}
+
+func TestUnhealthyRevealsNothing(t *testing.T) {
+	t.Parallel()
+	h := siteWith(t, "https://trace.example", func(context.Context) error { return errors.New("internal detail") })
+	if w := send(h, "GET", "/api/health", "", nil); w.Code != http.StatusServiceUnavailable || w.Body.Len() != 0 {
+		t.Errorf("got %d %q, want an empty 503", w.Code, w.Body)
 	}
 }
 
