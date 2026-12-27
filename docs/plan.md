@@ -138,12 +138,12 @@ Next, with a scripted stand-in for the model:
 - [ ] **4.14 Show the answer.** Each claim with its quotes; clicking one opens the
   filing at that place. "No evidence found" is a normal answer. Causes are always
   "likely". (needs 4.13)
-- [ ] **4.15 The model client.** Speaks the OpenAI format, set by `MODEL_URL`,
+- [x] **4.15 The model client.** Speaks the OpenAI format, set by `MODEL_URL`,
   `MODEL_NAME` and `MODEL_KEY`. Separate from the evidence downloader, because a
   local model has a private address. Filing text is passed as information, never as
   instructions. The key never reaches logs or the page. Records tokens, time and
   cost for each call. Tested against a fake server. (needs 4.9)
-- [ ] **4.16 Spending limits.** A limit for each run and each day, checked before
+- [x] **4.16 Spending limits.** A limit for each run and each day, checked before
   every call and shared by all workers. With no limit set, no model is called.
   (needs 4.15)
 

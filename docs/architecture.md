@@ -59,6 +59,7 @@ claim with its quotes and where they are, and each removed claim with the reason
 | `internal/core/claims` | Decides which claims may be shown: checks the quotes, asks a model whether they support the claim, and allows one fix. Used by the agent loop. |
 | `internal/core/agent` | The agent loop: a model looks things up, drafts claims and has them checked. Not used by the site until a model is chosen. |
 | `internal/core/answers` | Runs the agent for a question in the queue, saves each step and the answer |
+| `internal/core/model` | Calls the language model and enforces the spending limits |
 | `internal/stockpack` | SEC client, saved filings and their API routes, and the agent's tools for listing and searching them |
 | `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used by the site until there are prices. [How well it does](move-report.md) on invented examples. |
 | `internal/store`, `migrations` | Database connection and tables |
@@ -101,6 +102,21 @@ A separate model call answers the second and can be wrong, so the page always
 lets you open the source. It sees some text on each side of the quote, because a
 "not" just before it changes the meaning. The steps around that call are built;
 the model itself isn't chosen yet.
+
+## Talking to a model
+
+`internal/core/model` speaks the OpenAI chat format, so a hosted or a local model
+works by changing settings. It is separate from the evidence fetcher, because a
+local model has a private address.
+
+- Everything copied from a document is sent as JSON values in the user message.
+  The instructions never contain it, and say that it is information only.
+- Before each call, the most it could cost is set aside in Postgres. If that
+  would pass the limit for the question or for the last 24 hours, the call isn't
+  made. Afterwards the real cost, tokens and time are saved.
+- If Trace can't tell what a call cost, the higher amount stays.
+- A busy server is tried three times. A call that may have been paid for isn't
+  repeated. The key never reaches the log or an error message.
 
 ## From change to live site
 
