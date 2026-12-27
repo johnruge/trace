@@ -12,3 +12,4 @@ Read `docs/architecture.md` first. John reviews and merges everything.
 - Migrations must keep working with the previous version of the app: add first, remove in a later release.
 - Record a major choice as a short note in `docs/decisions/`.
 - Run `make -j4 check` before calling work done, and open the page in a browser if you changed it. Report anything untested.
+- Keep pull request descriptions clear and concise, about 300 words: what changed and why, how it works (with the files to read first), how it was checked and what wasn't, and any questions. Leave out what the diff or CI already shows. Keep comments to a few sentences.

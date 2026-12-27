@@ -2,7 +2,7 @@ export TEST_DATABASE_ADMIN_URL := postgres://postgres:test-only@127.0.0.1:55432/
 export TEST_REQUIRE_DB := 1
 GITLEAKS := zricethezav/gitleaks:v8.30.1
 
-.PHONY: setup up report test test-go test-web test-db check fmt lint vuln secrets web images
+.PHONY: setup up report test test-go test-web test-db test-backup test-deploy check fmt lint vuln secrets web images
 
 setup:   ## create .env
 	./scripts/setup.sh
@@ -19,8 +19,12 @@ test-go: test-db
 	go test -race ./...
 test-web:
 	cd web && npm test
+test-backup: ## back up and restore a throwaway copy
+	./scripts/backup-test.sh
+test-deploy: ## deploy good and broken versions of a throwaway copy
+	./scripts/deploy-test.sh
 
-check: fmt lint vuln secrets test web images ## everything CI runs; try `make -j4 check`
+check: fmt lint vuln secrets test test-backup test-deploy web images ## everything CI runs; try `make -j4 check`
 fmt:
 	@test -z "$$(gofmt -l cmd internal migrations)" || { echo "run: gofmt -w cmd internal migrations"; exit 1; }
 lint:
