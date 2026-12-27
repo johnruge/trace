@@ -38,6 +38,12 @@ Restoring stops the site for a few seconds, keeps the replaced database under
 another name, and means logging in again. A backup doesn't include `.env`.
 Backups stay on this computer, so copy them somewhere else too.
 
+## Change your password
+
+    scripts/change-password.sh
+
+It ends every login and leaves your data and other settings alone.
+
 ## Work on it
 
 You also need Go 1.24 or later (it fetches the exact version itself) and Node 24.
