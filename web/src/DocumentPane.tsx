@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, type DocumentText } from "./api.ts";
-import { documentLabel, formatDate } from "./format.ts";
+import { cutAtBytes, documentLabel, formatDate } from "./format.ts";
 
-export function DocumentPane({ id, onClose }: { id: number; onClose: () => void }) {
+// quote is the part to mark and show first, in bytes of the text.
+export function DocumentPane({ id, quote, onClose }: { id: number; quote?: { start: number; end: number }; onClose: () => void }) {
   const [doc, setDoc] = useState<DocumentText | null>(null);
   const [error, setError] = useState("");
   const close = useRef<HTMLButtonElement>(null);
+  const mark = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const stop = new AbortController();
@@ -14,6 +16,16 @@ export function DocumentPane({ id, onClose }: { id: number; onClose: () => void 
     });
     return () => stop.abort();
   }, [id]);
+
+  const start = quote?.start;
+  const end = quote?.end;
+  const parts = useMemo(
+    () => (doc && start !== undefined && end !== undefined ? cutAtBytes(doc.text, start, end) : null),
+    [doc, start, end],
+  );
+  useEffect(() => {
+    mark.current?.scrollIntoView({ block: "center" });
+  }, [parts]);
 
   useEffect(() => {
     close.current?.focus();
@@ -36,7 +48,9 @@ export function DocumentPane({ id, onClose }: { id: number; onClose: () => void 
             <a href={doc.url} target="_blank" rel="noreferrer">Original on sec.gov</a>
           </p>
           {/* React escapes this, so nothing inside a filing can run as code. */}
-          <div className="text" tabIndex={0}>{doc.text}</div>
+          <div className="text" tabIndex={0}>
+            {parts ? <>{parts[0]}<mark ref={mark}>{parts[1]}</mark>{parts[2]}</> : doc.text}
+          </div>
           <p className="meta print" title="A fingerprint of the exact file Trace downloaded">
             Saved {new Date(doc.fetchedAt).toLocaleString()} · SHA-256 {doc.sha256.slice(0, 16)}…
           </p>

@@ -72,6 +72,24 @@ article { margin-bottom: 2rem; }
 .docs button { padding: 0.2rem 0.65rem; font-size: 0.875rem; }
 .docs button[aria-pressed="true"] { background: var(--tint); border-color: var(--accent); }
 
+.notice { padding: 0.5rem 0.8rem; border-radius: 8px; background: var(--tint); font-size: 0.875rem; }
+h2 { font-size: 0.875rem; margin: 2rem 0 0.4rem; color: var(--muted); }
+.earlier { list-style: none; margin: 0; padding: 0; }
+.earlier button { padding: 0.25rem 0; text-align: left; color: var(--accent); overflow-wrap: anywhere; }
+.steps { margin: 0 0 0.75rem; padding-left: 1.4rem; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
+.claims { margin: 0 0 1rem; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.claims > li { padding: 0.9rem 0; border-bottom: 1px solid var(--line); }
+.claims p { margin-bottom: 0.5rem; font-weight: 600; }
+.claims figure { margin: 0 0 0.5rem; }
+.quote { display: block; width: 100%; padding: 0.4rem 0.8rem; border: 0; border-left: 3px solid var(--line); border-radius: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+.quote:hover, .quote[aria-pressed="true"] { border-left-color: var(--accent); background: var(--tint); }
+.claims figcaption { padding: 0.2rem 0 0 0.95rem; }
+details { margin-bottom: 0.75rem; }
+summary { width: fit-content; color: var(--muted); font-size: 0.9rem; cursor: pointer; }
+details > :last-child { margin-top: 0.5rem; }
+.removed { margin: 0; padding-left: 1.2rem; }
+mark { background: light-dark(#ffe9a3, #6b5613); color: inherit; }
+
 .composer { display: flex; gap: 0.5rem; width: 100%; max-width: 46rem; margin-inline: auto; padding: 0.75rem 1rem 1.25rem; }
 
 .doc { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }

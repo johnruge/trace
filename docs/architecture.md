@@ -40,7 +40,9 @@ text. Later, quotes will be checked against that saved text.
 3. Rules, not the model, find the company from a ticker or name in the question,
    or in the question before it. If that isn't clear, the run ends by asking.
 4. It saves the company's newest filings, then runs the agent, one step at a time.
-5. `GET /api/runs/{id}/answer` returns the answer once the run is done.
+5. The page asks how the run is going every second and a half, then gets the answer.
+   The run's number is in the page's address, so a refresh shows it again.
+6. Clicking a quote opens the filing with those words marked.
 
 The demo has a stand-in for the model. It follows a script, and is never part of
 the real server's image.

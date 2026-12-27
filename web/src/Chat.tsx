@@ -1,28 +1,83 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ApiError, api, type LookupResult } from "./api.ts";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, type EarlierRun, type LookupResult, type RunStatus, api, isOver } from "./api.ts";
 import { DocumentPane } from "./DocumentPane.tsx";
-import { describe, documentLabel, formatDate, formatTime } from "./format.ts";
+import { describe, documentLabel, formatDate, formatTime, isTicker } from "./format.ts";
+import { RunView } from "./RunView.tsx";
 
+// A ticker is looked up right away. A question becomes a run, which the server
+// works on and keeps.
 type Turn = { id: number; question: string } & (
+  | { state: "run"; run: number; status: RunStatus }
   | { state: "working" }
   | { state: "done"; result: LookupResult }
   | { state: "failed"; code: string; message: string }
 );
 
+// The newest run is kept in the address, so a refresh or a bookmark shows it again.
+const runInAddress = () => Number(/^#run\/(\d+)$/.exec(window.location.hash)?.[1] ?? 0);
+const setAddress = (run: number) => window.history.replaceState(null, "", run ? `#run/${run}` : window.location.pathname);
+
+// loadConversation finds a run and the ones it follows, oldest first.
+async function loadConversation(run: number): Promise<Turn[]> {
+  const turns: Turn[] = [];
+  for (let id: number | null = run; id !== null && turns.length < 20; ) {
+    const p = await api.run(id);
+    turns.unshift({ id: -p.id, question: p.question, state: "run", run: p.id, status: p.status });
+    id = p.follows;
+  }
+  return turns;
+}
+
+type Open = { id: number; start?: number; end?: number };
+
 export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
-  const [openDoc, setOpenDoc] = useState<number | null>(null);
+  const [openDoc, setOpenDoc] = useState<Open | null>(null);
+  const [model, setModel] = useState<{ name: string; standIn: boolean } | null>(null);
+  const [earlier, setEarlier] = useState<EarlierRun[]>([]);
   const running = useRef<AbortController | null>(null);
   const latest = useRef<HTMLElement>(null);
-  const busy = turns.at(-1)?.state === "working";
+  const last = turns.at(-1);
+  const busy = last?.state === "working" || (last?.state === "run" && !isOver(last.status));
 
   useEffect(() => {
     // Show the start of the newest answer. Braces matter: newer browsers return a
     // promise here, and React would mistake it for a cleanup function.
     latest.current?.scrollIntoView({ block: "start" });
-  }, [turns]);
+  }, [turns.length]);
   useEffect(() => () => running.current?.abort(), []);
+  useEffect(() => {
+    // Without these the page still works, so a failure is only noted.
+    api.model().then(setModel, console.error);
+    if (runInAddress()) void open(runInAddress());
+  }, []);
+  useEffect(() => {
+    if (turns.length === 0) api.runs().then((r) => setEarlier(r.runs), console.error);
+  }, [turns.length]);
+
+  async function open(run: number) {
+    try {
+      setTurns(await loadConversation(run));
+      setAddress(run);
+    } catch (err) {
+      if ((err as ApiError).code === "login_required") onLoggedOut();
+      else setAddress(0);
+    }
+  }
+
+  function startOver() {
+    running.current?.abort();
+    setTurns([]);
+    setOpenDoc(null);
+    setAddress(0);
+  }
+
+  async function stopWork() {
+    if (last?.state !== "run") return running.current?.abort();
+    // The page then sees that the run has stopped. If this fails, Stop is still there.
+    await api.stop(last.run).catch(console.error);
+  }
 
   async function ask(question: string) {
     if (busy || question.trim() === "") return;
@@ -30,9 +85,16 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
     const update = (t: Turn) => setTurns((all) => all.map((old) => (old.id === id ? t : old)));
     const stop = new AbortController();
     running.current = stop;
+    // A follow-up needs an answer to refer to.
+    const follows = turns.findLast((t) => t.state === "run" && t.status === "done");
     setTurns((all) => [...all, { id, question, state: "working" }]);
     setDraft("");
     try {
+      if (!isTicker(question)) {
+        const run = (await api.ask(question, follows?.state === "run" ? follows.run : null)).id;
+        update({ id, question, state: "run", run, status: "queued" });
+        return setAddress(run);
+      }
       update({ id, question, state: "done", result: await api.lookup(question, stop.signal) });
     } catch (err) {
       const e = err as ApiError;
@@ -40,6 +102,8 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
       update({ id, question, state: "failed", code: e.code, message: e.message });
     }
   }
+
+  const closeDoc = useCallback(() => setOpenDoc(null), []);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -57,40 +121,70 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
       <div className="chat">
         <header>
           <strong>Trace</strong>
-          <button className="quiet" onClick={logout}>Log out</button>
+          <div>
+            {turns.length > 0 && <button className="quiet" onClick={startOver}>New question</button>}
+            <button className="quiet" onClick={logout}>Log out</button>
+          </div>
         </header>
 
         <main className="turns">
+          {model?.standIn && (
+            <p className="notice">
+              This is the demo. The company and its filings are invented, and a script answers instead of an AI model.
+            </p>
+          )}
           {turns.length === 0 && (
             <section className="welcome">
-              <h1>Which company?</h1>
+              <h1>What do you want to know?</h1>
               <p>
-                Enter a stock ticker to read its latest SEC filings. Trace can't answer questions about price moves
-                yet; that comes in a later version.
+                {model?.name === ""
+                  ? "Enter a stock ticker to read its latest SEC filings. To ask questions, first set up a model in the server's settings."
+                  : "Ask about a company, and Trace answers with quotes from its SEC filings. Or enter a ticker to read them yourself."}
               </p>
               <div className="examples">
-                {["TSLA", "AAPL", "F"].map((t) => (
+                {examples(model).map((t) => (
                   <button key={t} onClick={() => ask(t)}>{t}</button>
                 ))}
               </div>
+              {earlier.length > 0 && (
+                <>
+                  <h2>Earlier questions</h2>
+                  <ul className="earlier">
+                    {earlier.slice(0, 10).map((r) => (
+                      <li key={r.id}><button className="quiet" onClick={() => open(r.id)}>{r.question}</button></li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </section>
           )}
           {turns.map((t, i) => (
             <article key={t.id} ref={i === turns.length - 1 ? latest : undefined}>
               <p className="question">{t.question}</p>
               <div aria-live="polite">
-                {t.state === "working" && (
+                {t.state === "run" && (
+                  <RunView
+                    id={t.run}
+                    openPlace={openDoc?.start !== undefined && openDoc.end !== undefined ? { id: openDoc.id, start: openDoc.start, end: openDoc.end } : null}
+                    onOpen={setOpenDoc}
+                    onEnd={(status) => setTurns((all) => all.map((o) => (o.id === t.id && o.state === "run" ? { ...o, status } : o)))}
+                    onAgain={busy ? undefined : () => ask(t.question)}
+                    onLoggedOut={onLoggedOut}
+                  />
+                )}
+                {t.state === "working" && !isTicker(t.question) && <p className="working">Sending…</p>}
+                {t.state === "working" && isTicker(t.question) && (
                   <p className="working">Reading filings from the SEC. The first time takes a little while.</p>
                 )}
                 {t.state === "failed" && (
                   <div className="problem">
                     <p>{t.message}{t.code === "stopped" && " Filings that finished downloading are saved."}</p>
-                    {!["not_a_ticker", "unknown_ticker"].includes(t.code) && (
+                    {!["not_a_ticker", "unknown_ticker", "no_model", "bad_question"].includes(t.code) && (
                       <button disabled={busy} onClick={() => ask(t.question)}>Try again</button>
                     )}
                   </div>
                 )}
-                {t.state === "done" && <Answer result={t.result} openDoc={openDoc} onOpen={setOpenDoc} />}
+                {t.state === "done" && <Answer result={t.result} openDoc={openDoc?.id ?? null} onOpen={(id) => setOpenDoc({ id })} />}
               </div>
             </article>
           ))}
@@ -98,23 +192,36 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
 
         <form className="composer" onSubmit={submit}>
           <input
-            aria-label="Stock ticker"
-            placeholder="Stock ticker, such as TSLA"
-            maxLength={200}
+            aria-label="Question or stock ticker"
+            placeholder={turns.length === 0 ? "A question, or a ticker such as TSLA" : "Ask a follow-up, or enter a ticker"}
+            maxLength={500}
             autoFocus
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
           />
           {busy ? (
-            <button type="button" onClick={() => running.current?.abort()}>Stop</button>
+            <button type="button" onClick={stopWork}>Stop</button>
           ) : (
             <button className="primary" disabled={draft.trim() === ""}>Send</button>
           )}
         </form>
       </div>
-      {openDoc !== null && <DocumentPane key={openDoc} id={openDoc} onClose={() => setOpenDoc(null)} />}
+      {openDoc !== null && (
+        <DocumentPane
+          key={openDoc.id}
+          id={openDoc.id}
+          quote={openDoc.start !== undefined && openDoc.end !== undefined ? { start: openDoc.start, end: openDoc.end } : undefined}
+          onClose={closeDoc}
+        />
+      )}
     </div>
   );
+}
+
+function examples(model: { name: string; standIn: boolean } | null): string[] {
+  if (model?.standIn) return ["Why did Demo Motors fall?", "Is there a lawsuit against DEMO?", "DEMO"];
+  if (model?.name) return ["Why did TSLA fall?", "What did Apple report last quarter?", "F"];
+  return ["TSLA", "AAPL", "F"];
 }
 
 function Answer({ result, openDoc, onOpen }: { result: LookupResult; openDoc: number | null; onOpen: (id: number) => void }) {
