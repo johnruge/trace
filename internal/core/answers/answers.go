@@ -34,13 +34,22 @@ type Answerer struct {
 	Tools []agent.Tool
 	// Load returns a source that one of the tools named.
 	Load func(ctx context.Context, id string) (Document, error)
-	// Prepare gets what the tools need, such as a company's newest filings, and
-	// returns a note for the model. The newest question comes first.
-	Prepare func(ctx context.Context, questions []string) (string, error)
+	// Prepare works out what is asked about and gets what the tools need, such as
+	// a company's newest filings. The newest question comes first.
+	Prepare func(ctx context.Context, questions []string) (Subject, error)
+}
+
+// Subject is what a question is about.
+type Subject struct {
+	Title   string // for the page
+	Note    string // for the model
+	Warning string // for the page, if something is missing
 }
 
 // Answer is what a run found, as the page receives it.
 type Answer struct {
+	About   string    `json:"about"`
+	Warning string    `json:"warning,omitempty"`
 	Claims  []Claim   `json:"claims"`
 	Removed []Removed `json:"removed"`
 }
@@ -75,13 +84,13 @@ func (a *Answerer) Do(ctx context.Context, r *runs.Run) error {
 	for _, e := range earlier {
 		questions = append(questions, e.question)
 	}
-	note, err := runs.Step(ctx, r, "Get the newest filings", func(ctx context.Context) (string, error) {
+	about, err := runs.Step(ctx, r, "Get the newest filings", func(ctx context.Context) (Subject, error) {
 		return a.Prepare(ctx, questions)
 	})
 	if err != nil {
 		return err
 	}
-	found, err := agent.Run(ctx, &stepped{r, a.Model(r), map[string]int{}}, a.tools(r), ask(r, note, earlier))
+	found, err := agent.Run(ctx, &stepped{r, a.Model(r), map[string]int{}}, a.tools(r), ask(r, about.Note, earlier))
 	if err != nil {
 		return err
 	}
@@ -89,6 +98,7 @@ func (a *Answerer) Do(ctx context.Context, r *runs.Run) error {
 	if err != nil {
 		return err
 	}
+	answer.About, answer.Warning = about.Title, about.Warning
 	_, err = runs.Step(ctx, r, "Save the answer", func(ctx context.Context) (bool, error) {
 		body, err := json.Marshal(answer)
 		if err != nil {

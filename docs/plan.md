@@ -126,10 +126,10 @@ Next, with a scripted stand-in for the model:
 - [x] **4.10 Save the answer.** Store kept claims with where each quote is, and
   removed claims with the reason. The app may add answers but never change them.
   (needs 4.9)
-- [ ] **4.11 The worker.** A `server worker` command and its own container, with no
+- [x] **4.11 The worker.** A `server worker` command and its own container, with no
   open port. It takes runs from the queue, fetches the company's newest filings as
   the first step, then runs the agent. (needs 4.10)
-- [ ] **4.12 Start a run.** A route behind login that adds a question to the queue,
+- [x] **4.12 Start a run.** A route behind login that adds a question to the queue,
   with a limit on how many can wait. If no model is set, it says so and adds
   nothing. (needs 4.11)
 - [ ] **4.13 Watch it work.** The page shows steps as they finish, has a Stop
@@ -158,8 +158,9 @@ Then, with a real model:
 
 ## Phase 5: questions in plain language
 
-- [ ] **5.1 Understand the question.** Work out the company and the dates, show what
-  was understood, and ask when it isn't clear. (needs 4.17)
+- [ ] **5.1 Understand the question.** Work out the dates too, and show what was
+  understood. The company is already found by rules (`internal/stockpack/sec/find.go`),
+  which ask when it isn't clear; let the model help where they fail. (needs 4.17)
 - [ ] **5.2 Follow-ups.** Save conversations, so "what about last year?" works.
   (needs 5.1)
 - [ ] **5.3 Score 40 questions.** Including ones Trace should refuse or can't

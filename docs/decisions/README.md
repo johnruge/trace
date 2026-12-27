@@ -2,12 +2,13 @@
 
 Each entry says what we chose, why, what it costs, and when to reconsider.
 
-## 1. One Go program for now
-Serving pages and downloading filings happen in the same program. It is simpler
-to run and debug. The cost: a long lookup is tied to your open page, so closing
-it stops the work. **Reconsider** in phase 4, when a worker takes over long jobs.
+## 1. One Go program, run two ways
+The site and the worker that answers questions are the same program and image,
+started with different commands in separate containers. A crash or a slow answer
+in one doesn't stop the other. Looking up a ticker still happens in the site, so
+closing the page stops that work; what was finished stays saved.
 
-The queue for that worker is a Postgres table, not a separate queue program: one
+The queue for the worker is a Postgres table, not a separate queue program: one
 less thing to run, back up and secure. The cost: workers ask for work every two
 seconds instead of being told. **Reconsider** if many workers share the queue.
 
@@ -77,3 +78,9 @@ Many servers support tool calls or fixed answer formats, but each a little
 differently, and local models often don't. Asking for one JSON object works
 everywhere. The cost: a weak model sometimes answers with something else, so Trace
 asks a second time and then gives up. **Reconsider** if that happens often.
+
+## 13. Rules find the company, not the model
+Matching tickers and names from the SEC's list is free, instant and the same every
+time, and a mistake here would send the agent to the wrong filings. When it finds
+none or several, Trace asks. The cost: nicknames that the list doesn't have, such
+as "Big Blue", aren't understood. **Reconsider** with real questions in phase 5.

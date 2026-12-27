@@ -9,9 +9,9 @@ flowchart TD
   S --> P[(Postgres)]
   S --> F[Safe fetcher: allowed sites only]
   F --> E[SEC filings; prices and news planned]
-  W[Go worker: agent loop, planned] --> P
+  W[Go worker: agent loop] --> P
   W --> F
-  W --> M[Model client, planned] --> L[Hosted or local model]
+  W --> M[Model client] --> L[Hosted or local model]
 ```
 
 ## What happens when you enter a ticker
@@ -31,7 +31,21 @@ company was looked up by, so this works after a restart too.
 Each document keeps the original file, its SHA-256 fingerprint and the extracted
 text. Later, quotes will be checked against that saved text.
 
-## Runs and saved steps (phase 4, not used by the site yet)
+## What happens when you ask a question
+
+1. `POST /api/runs` puts the question in a queue. With no model set, it says so
+   and adds nothing.
+2. The worker takes it. It is the same program in its own container, started with
+   `server worker`. Nothing can connect to it, and only it has the model's key.
+3. Rules, not the model, find the company from a ticker or name in the question,
+   or in the question before it. If that isn't clear, the run ends by asking.
+4. It saves the company's newest filings, then runs the agent, one step at a time.
+5. `GET /api/runs/{id}/answer` returns the answer once the run is done.
+
+The demo has a stand-in for the model. It follows a script, and is never part of
+the real server's image.
+
+## Runs and saved steps
 
 A run is one question for the agent. It waits in a Postgres table until a worker
 takes it. The code is in `internal/core/runs`.
@@ -59,15 +73,16 @@ claim with its quotes and where they are, and each removed claim with the reason
 | Folder | Job |
 |---|---|
 | `internal/core` | Login, web API basics, safe fetching. Knows nothing about stocks. |
-| `internal/core/quote` | Checks that a quote is really in a saved text. Not used by the site until phase 4's agent loop. |
+| `internal/core/quote` | Checks that a quote is really in a saved text. |
 | `internal/core/claims` | Decides which claims may be shown: checks the quotes, asks a model whether they support the claim, and allows one fix. Used by the agent loop. |
-| `internal/core/agent` | The agent loop: a model looks things up, drafts claims and has them checked. Not used by the site until a model is chosen. |
+| `internal/core/agent` | The agent loop: a model looks things up, drafts claims and has them checked. |
 | `internal/core/answers` | Runs the agent for a question in the queue, saves each step and the answer |
 | `internal/core/model` | Calls the language model and enforces the spending limits |
 | `internal/stockpack` | SEC client, saved filings and their API routes, and the agent's tools for listing and searching them |
 | `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used by the site until there are prices. [How well it does](move-report.md) on invented examples. |
 | `internal/store`, `migrations` | Database connection and tables |
-| `internal/app`, `cmd/server` | Settings, startup and clean shutdown |
+| `internal/stockpack/standin` | A scripted stand-in for the model, for the demo and tests |
+| `internal/app`, `cmd/server` | Settings, startup and clean shutdown of the site and the worker |
 | `web` | The chat page |
 
 ## Backups
@@ -105,7 +120,7 @@ hyphens may differ. A quote can't start or end partway through a word or number.
 A separate model call answers the second and can be wrong, so the page always
 lets you open the source. It sees some text on each side of the quote, because a
 "not" just before it changes the meaning. The steps around that call are built;
-the model itself isn't chosen yet.
+no real model has been tried yet.
 
 ## Talking to a model
 

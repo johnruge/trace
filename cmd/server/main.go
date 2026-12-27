@@ -1,8 +1,9 @@
 // Command server runs Trace. With no arguments it serves the site.
 //
+//	server worker         answer questions from the queue
 //	server migrate        update the database, as the trace_owner role
 //	server hash-password  read a password from standard input, print its hash
-//	server healthcheck    ask the running server whether it is well
+//	server healthcheck    ask the running server or worker whether it is well
 package main
 
 import (
@@ -42,6 +43,12 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 		return app.Run(ctx, cfg, log, nil)
 	}
 	switch args[0] {
+	case "worker":
+		cfg, err := app.WorkerFromEnv()
+		if err != nil {
+			return err
+		}
+		return app.Work(ctx, cfg, log, nil)
 	case "migrate":
 		return store.Migrate(ctx, os.Getenv("MIGRATE_DATABASE_URL"))
 	case "hash-password":

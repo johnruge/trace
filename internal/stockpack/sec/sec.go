@@ -12,6 +12,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -35,9 +36,10 @@ const (
 type Client struct {
 	get *fetch.Client
 
-	mu       sync.Mutex
-	tickers  map[string]Company
-	loadedAt time.Time
+	mu        sync.Mutex
+	companies []Company
+	tickers   map[string]Company
+	loadedAt  time.Time
 }
 
 // New builds a client that follows the SEC's fair-access rules: it says who is
@@ -90,17 +92,9 @@ func CleanTicker(s string) (string, bool) {
 }
 
 func (c *Client) Company(ctx context.Context, ticker string) (Company, error) {
-	c.mu.Lock()
-	tickers, fresh := c.tickers, time.Since(c.loadedAt) < tickersTTL
-	c.mu.Unlock()
-	if !fresh {
-		var err error
-		if tickers, err = c.loadTickers(ctx); err != nil {
-			return Company{}, err
-		}
-		c.mu.Lock()
-		c.tickers, c.loadedAt = tickers, time.Now()
-		c.mu.Unlock()
+	_, tickers, err := c.list(ctx)
+	if err != nil {
+		return Company{}, err
 	}
 	co, ok := tickers[ticker]
 	if !ok {
@@ -109,7 +103,35 @@ func (c *Client) Company(ctx context.Context, ticker string) (Company, error) {
 	return co, nil
 }
 
-func (c *Client) loadTickers(ctx context.Context) (map[string]Company, error) {
+// Companies is everyone in the SEC's list, the largest first.
+func (c *Client) Companies(ctx context.Context) ([]Company, error) {
+	all, _, err := c.list(ctx)
+	return all, err
+}
+
+// list is kept for a day.
+func (c *Client) list(ctx context.Context) ([]Company, map[string]Company, error) {
+	c.mu.Lock()
+	all, tickers, fresh := c.companies, c.tickers, time.Since(c.loadedAt) < tickersTTL
+	c.mu.Unlock()
+	if fresh {
+		return all, tickers, nil
+	}
+	all, err := c.loadCompanies(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	tickers = make(map[string]Company, len(all))
+	for _, co := range all {
+		tickers[co.Ticker] = co
+	}
+	c.mu.Lock()
+	c.companies, c.tickers, c.loadedAt = all, tickers, time.Now()
+	c.mu.Unlock()
+	return all, tickers, nil
+}
+
+func (c *Client) loadCompanies(ctx context.Context) ([]Company, error) {
 	body, _, err := c.get.Get(ctx, tickersURL)
 	if err != nil {
 		return nil, fmt.Errorf("company list: %w", err)
@@ -125,11 +147,22 @@ func (c *Client) loadTickers(ctx context.Context) (map[string]Company, error) {
 	if len(rows) == 0 {
 		return nil, errors.New("the company list was empty")
 	}
-	m := make(map[string]Company, len(rows))
-	for _, r := range rows {
-		m[r.Ticker] = Company{CIK: r.CIK, Ticker: r.Ticker, Name: r.Title}
+	// The rows are named "0", "1" and so on, from the largest company down.
+	places := make([]int, 0, len(rows))
+	for name := range rows {
+		n, err := strconv.Atoi(name)
+		if err != nil {
+			return nil, fmt.Errorf("read company list: %w", err)
+		}
+		places = append(places, n)
 	}
-	return m, nil
+	slices.Sort(places)
+	all := make([]Company, 0, len(rows))
+	for _, n := range places {
+		r := rows[strconv.Itoa(n)]
+		all = append(all, Company{CIK: r.CIK, Ticker: r.Ticker, Name: r.Title})
+	}
+	return all, nil
 }
 
 var (
