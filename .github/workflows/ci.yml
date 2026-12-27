@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [fmt, lint, vuln, secrets, test, web, images]
+        task: [fmt, lint, vuln, secrets, test, test-backup, web, images]
     name: ${{ matrix.task }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
