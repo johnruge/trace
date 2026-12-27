@@ -52,7 +52,10 @@ type Choice struct {
 
 // Model decides what to look up and what to claim. It can be wrong.
 type Model interface {
-	claims.Model
+	// Supports judges a claim from the passages alone.
+	Supports(ctx context.Context, claim string, passages []claims.Passage) (claims.Verdict, error)
+	// Fix rewrites a claim or its quotes, given what is wrong with it.
+	Fix(ctx context.Context, past []Lookup, claim claims.Claim, problem string) (claims.Claim, error)
 	// Next picks the next lookup. left is how many it may still do.
 	Next(ctx context.Context, question string, tools []Tool, past []Lookup, left int) (Choice, error)
 	// Draft writes claims with quotes, the most important first.
@@ -85,7 +88,7 @@ func Run(ctx context.Context, m Model, tools []Tool, question string) (Answer, e
 	if len(drafts) > maxClaims {
 		drafts, extra = drafts[:maxClaims], drafts[maxClaims:]
 	}
-	kept, removed, err := claims.Check(ctx, m, sources, drafts)
+	kept, removed, err := claims.Check(ctx, checker{m, past}, sources, drafts)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -93,6 +96,17 @@ func Run(ctx context.Context, m Model, tools []Tool, question string) (Answer, e
 		removed = append(removed, claims.Removed{Claim: c, Problem: "not checked: too many claims"})
 	}
 	return Answer{kept, removed}, nil
+}
+
+// checker shows the model what was looked up when it fixes a claim. Without that,
+// it could only guess at the right words.
+type checker struct {
+	Model
+	past []Lookup
+}
+
+func (c checker) Fix(ctx context.Context, claim claims.Claim, problem string) (claims.Claim, error) {
+	return c.Model.Fix(ctx, c.past, claim, problem)
 }
 
 // investigate lets the model look things up until it is done or out of lookups.

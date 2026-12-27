@@ -54,7 +54,10 @@ func (f *fake) Supports(context.Context, string, []claims.Passage) (claims.Verdi
 	return claims.Verdict{Supported: true}, f.call("supports")
 }
 
-func (f *fake) Fix(_ context.Context, c claims.Claim, _ string) (claims.Claim, error) {
+func (f *fake) Fix(_ context.Context, past []Lookup, c claims.Claim, _ string) (claims.Claim, error) {
+	if len(past) == 0 {
+		return c, errors.New("fixing without seeing the sources")
+	}
 	return c, f.call("fix")
 }
 

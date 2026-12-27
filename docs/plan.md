@@ -118,12 +118,12 @@ Built and tested, but not joined together yet:
 
 Next, with a scripted stand-in for the model:
 
-- [ ] **4.9 Save the agent's work as steps.** Every model call and lookup goes
+- [x] **4.9 Save the agent's work as steps.** Every model call and lookup goes
   through `runs.Step`. A lookup saves the source's ID and what was shown, not
   another copy of the filing.
   *Done when:* a run stopped at any step carries on and gives the same answer,
   without repeating a saved call.
-- [ ] **4.10 Save the answer.** Store kept claims with where each quote is, and
+- [x] **4.10 Save the answer.** Store kept claims with where each quote is, and
   removed claims with the reason. The app may add answers but never change them.
   (needs 4.9)
 - [ ] **4.11 The worker.** A `server worker` command and its own container, with no

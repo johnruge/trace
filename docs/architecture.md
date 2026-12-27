@@ -41,6 +41,14 @@ takes it. The code is in `internal/core/runs`.
 - `GET /api/runs/{id}` says how a run is going and which steps are finished.
   `POST /api/runs/{id}/stop` ends it for good. Its worker looks every two seconds,
   and drops the step it was on. Finished steps stay saved.
+- At most five runs wait or work at once. A run that fails keeps a short reason
+  for the page; the details go only to the log.
+
+`internal/core/answers` joins the agent to this queue. Every model call and
+lookup is a step, so a restart never pays for the same call twice. A lookup saves
+which sources it found and what the model was shown, not the sources' text, which
+is loaded again when needed. The answer is saved once and can't be changed: each
+claim with its quotes and where they are, and each removed claim with the reason.
 
 ## Where the code lives
 
@@ -50,6 +58,7 @@ takes it. The code is in `internal/core/runs`.
 | `internal/core/quote` | Checks that a quote is really in a saved text. Not used by the site until phase 4's agent loop. |
 | `internal/core/claims` | Decides which claims may be shown: checks the quotes, asks a model whether they support the claim, and allows one fix. Used by the agent loop. |
 | `internal/core/agent` | The agent loop: a model looks things up, drafts claims and has them checked. Not used by the site until a model is chosen. |
+| `internal/core/answers` | Runs the agent for a question in the queue, saves each step and the answer |
 | `internal/stockpack` | SEC client, saved filings and their API routes, and the agent's tools for listing and searching them |
 | `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used by the site until there are prices. [How well it does](move-report.md) on invented examples. |
 | `internal/store`, `migrations` | Database connection and tables |

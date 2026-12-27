@@ -20,7 +20,7 @@ func worker(db *pgxpool.Pool, do func(context.Context, *Run) error) *Worker {
 
 func add(t *testing.T, db *pgxpool.Pool) int64 {
 	t.Helper()
-	id, err := Add(t.Context(), db, "Why did DEMO fall?")
+	id, err := Add(t.Context(), db, "Why did DEMO fall?", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,9 +218,9 @@ func TestTwoStepsCannotShareAName(t *testing.T) {
 func TestWorkersShareTheQueue(t *testing.T) {
 	t.Parallel()
 	db := storetest.New(t)
-	const total = 20
-	for range total {
-		add(t, db)
+	const total = 20 // more than Add lets in at once
+	if _, err := db.Exec(t.Context(), `INSERT INTO runs (question) SELECT 'Why?' FROM generate_series(1, $1)`, total); err != nil {
+		t.Fatal(err)
 	}
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
@@ -255,6 +255,42 @@ func TestSavedStepsCannotBeChanged(t *testing.T) {
 	for _, q := range []string{`UPDATE run_steps SET name = 'x'`, `DELETE FROM run_steps`, `DELETE FROM runs`} {
 		if _, err := db.Exec(t.Context(), q); err == nil {
 			t.Errorf("the app was allowed to run: %s", q)
+		}
+	}
+}
+
+func TestTooManyWaiting(t *testing.T) {
+	t.Parallel()
+	db := storetest.New(t)
+	for range maxOpen {
+		add(t, db)
+	}
+	if _, err := Add(t.Context(), db, "one more", nil); !errors.Is(err, ErrBusy) {
+		t.Errorf("one too many: %v", err)
+	}
+	next(t, worker(db, func(context.Context, *Run) error { return nil }), true)
+	add(t, db)
+}
+
+func TestAFailedRunSaysWhy(t *testing.T) {
+	t.Parallel()
+	db := storetest.New(t)
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&Problem{"The model is down.", errors.New("secret detail")}, "The model is down."},
+		{errors.New("secret detail"), "Something went wrong while working on this. Please ask again."},
+		{context.DeadlineExceeded, "One of the steps took too long. Please ask again."},
+	} {
+		id := add(t, db)
+		next(t, worker(db, func(ctx context.Context, r *Run) error {
+			_, err := Step(ctx, r, "ask", func(context.Context) (int, error) { return 0, tc.err })
+			return err
+		}), true)
+		var got string
+		if err := db.QueryRow(t.Context(), `SELECT problem FROM runs WHERE id = $1`, id).Scan(&got); err != nil || got != tc.want {
+			t.Errorf("%v: problem %q, %v", tc.err, got, err)
 		}
 	}
 }
