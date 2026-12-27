@@ -117,13 +117,6 @@ The script is given a server image and a Caddy image. It then:
 Going back never undoes a table change. That is safe only because every
 migration must also work with the version before it.
 
-## Phases
+## What comes next
 
-1. Ticker to saved filings
-2. Live on the internet, backups, one-button deploy, agent workflow
-3. Price moves explained by rules; test sets and eval report
-4. Agent loop, job queue, saved steps, quote checker, live steps
-5. Questions in plain language, follow-ups, comparisons
-6. News search and trust labels
-7. Easy self-hosting, automatic releases, model comparison and routing
-8. k3s and Helm
+The phases, their tasks and the decisions they wait for are in [the plan](plan.md).

@@ -48,6 +48,7 @@ You also need Go 1.24 or later (it fetches the exact version itself) and Node 24
 Tests use an invented SEC and a throwaway database. They never contact the real SEC.
 
 - [How it fits together](docs/architecture.md)
+- [What comes next](docs/plan.md)
 - [Why it is built this way](docs/decisions/)
 
 MIT licensed. Not investment advice.
