@@ -49,24 +49,37 @@ func (s *Service) which(ctx context.Context, questions []string) (sec.Company, e
 	if err != nil {
 		return sec.Company{}, err
 	}
+	var unsure []sec.Company
 	for _, q := range questions {
-		switch found := sec.Find(list, q); len(found) {
-		case 0: // a follow-up often leaves the company out
-		case 1:
-			return found[0], nil
-		default:
-			var names []string
-			for _, co := range found[:min(len(found), 4)] {
-				names = append(names, title(co))
+		found, sure := sec.Find(list, q)
+		if !sure {
+			// A follow-up often leaves the company out, so look further back.
+			if unsure == nil {
+				unsure = found
 			}
-			return sec.Company{}, &runs.Problem{
-				Message: "Trace looks into one company at a time. Please ask again with one ticker in capitals. It found: " + strings.Join(names, ", ") + ".",
-				Err:     fmt.Errorf("%d companies", len(found))}
+			continue
 		}
+		return one(found)
+	}
+	return one(unsure)
+}
+
+func one(found []sec.Company) (sec.Company, error) {
+	switch len(found) {
+	case 1:
+		return found[0], nil
+	case 0:
+		return sec.Company{}, &runs.Problem{
+			Message: "I couldn't tell which company you mean. Please ask again with its ticker, such as $TSLA.",
+			Err:     errors.New("no company")}
+	}
+	var names []string
+	for _, co := range found[:min(len(found), 4)] {
+		names = append(names, title(co))
 	}
 	return sec.Company{}, &runs.Problem{
-		Message: "I couldn't tell which company you mean. Please ask again with its ticker in capitals, such as TSLA.",
-		Err:     errors.New("no company")}
+		Message: "Trace looks into one company at a time. Please ask again with a $ before its ticker, such as $TSLA. It found: " + strings.Join(names, ", ") + ".",
+		Err:     fmt.Errorf("%d companies", len(found))}
 }
 
 // companies is the SEC's list or, when it can't be reached, those looked up before.

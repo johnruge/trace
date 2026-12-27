@@ -31,10 +31,15 @@ sql trace_app "INSERT INTO companies VALUES (1, 'Before');
     VALUES ('a-1', 'd', '8-K', 'https://example.invalid', '\x00ff0a', sha256('\x00ff0a'), 'It’s a quote');
   INSERT INTO sessions VALUES ('\x01', now(), now() + interval '1 day')"
 want=$(sql trace_app "$documents")
+# A question that was being answered when the backup was made.
+sql trace_app "INSERT INTO runs (question, status, lease_until) VALUES ('Why?', 'running', now() + interval '1 hour');
+  INSERT INTO model_calls (run_id, job, model, cost_microdollars) VALUES (1, 'x', 'x', 100)"
 
 made=$(scripts/backup.sh | sed -n 's/^Saved //p')
 [ -s "$made" ] || fail "no backup was made"
 same "file permissions" "$(ls -l "$made" | cut -c1-10)" "-rw-------"
+
+sql trace_app "INSERT INTO model_calls (run_id, job, model, cost_microdollars) VALUES (1, 'x', 'x', 900)"
 
 # This one loads, but its tables can't be updated: the record of their version is missing.
 docker compose exec -T db pg_dump --username trace_owner --dbname trace \
@@ -55,6 +60,8 @@ healthy "after a failed update"
 scripts/restore.sh "$made"
 same "company" "$(sql trace_app 'SELECT name FROM companies')" Before
 same "documents" "$(sql trace_app "$documents")" "$want"
+same "a question from the backup" "$(sql trace_app 'SELECT status FROM runs')" stopped
+same "money spent since the backup" "$(sql trace_app 'SELECT sum(cost_microdollars) FROM model_calls')" 1000
 same "logins" "$(sql trace_app 'SELECT count(*) FROM sessions')" 0
 same "databases kept" "$(sql postgres "SELECT count(*) FROM pg_database WHERE datname LIKE 'trace_before_%'")" 1
 # The app must still be unable to rewrite evidence.

@@ -14,10 +14,14 @@ hash=$(printf '%s\n' "$password" | docker compose run --rm -T --no-deps migrate 
 
 umask 077 # only you can read the files
 cp "$file" "$file.old"
+restarting=
 undo() {
   trap - EXIT
+  trap '' HUP INT TERM
   mv "$file.old" "$file"
   rm -f "$file.new"
+  # The server may already have started with the new password.
+  [ -z "$restarting" ] || docker compose up -d --no-deps --no-build --wait --wait-timeout 60 server >/dev/null 2>&1 || true
   echo "The password was not changed." >&2
   exit 1
 }
@@ -29,13 +33,9 @@ printf 'ADMIN_PASSWORD_HASH=%s\n' "$hash" >> "$file.new"
 mv "$file.new" "$file"
 
 if [ -n "$(docker compose ps --quiet --status running server)" ]; then
+  restarting=yes
   docker compose up -d --no-deps --no-build --wait --wait-timeout 60 server || {
-    trap - EXIT
-    mv "$file.old" "$file"
-    docker compose up -d --no-deps --no-build --wait --wait-timeout 60 server >/dev/null 2>&1 || true
-    echo "The server did not start with the new password, so the old one is back." >&2
-    exit 1
-  }
+    echo "The server did not start with the new password." >&2; exit 1; }
 fi
 trap - EXIT HUP INT TERM
 rm -f "$file.old"

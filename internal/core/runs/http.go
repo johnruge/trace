@@ -82,6 +82,7 @@ type progress struct {
 	Status   string     `json:"status"`
 	Problem  *string    `json:"problem"` // why it failed
 	Follows  *int64     `json:"follows"`
+	About    *string    `json:"about"`
 	Steps    []stepDone `json:"steps"` // in the order they finished
 }
 
@@ -93,8 +94,8 @@ type stepDone struct {
 func getProgress(ctx context.Context, db *pgxpool.Pool, id int64) (progress, error) {
 	p := progress{ID: id}
 	// The status is read before the steps, so a finished run always has all of them.
-	err := db.QueryRow(ctx, `SELECT question, status, problem, follows FROM runs WHERE id = $1`, id).
-		Scan(&p.Question, &p.Status, &p.Problem, &p.Follows)
+	err := db.QueryRow(ctx, `SELECT question, status, problem, follows, about FROM runs WHERE id = $1`, id).
+		Scan(&p.Question, &p.Status, &p.Problem, &p.Follows, &p.About)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, errNotFound
 	}

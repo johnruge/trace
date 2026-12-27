@@ -46,12 +46,12 @@ func (p *Problem) Error() string { return p.Message + ": " + fmt.Sprint(p.Err) }
 func (p *Problem) Unwrap() error { return p.Err }
 
 // Add puts a question in the queue and returns the run's ID. follows is the run
-// it is a follow-up to, or nil.
-func Add(ctx context.Context, db *pgxpool.Pool, question string, follows *int64) (int64, error) {
+// it is a follow-up to, or nil. about is what the page was showing, or nil.
+func Add(ctx context.Context, db *pgxpool.Pool, question string, follows *int64, about *string) (int64, error) {
 	var id int64
-	err := db.QueryRow(ctx, `INSERT INTO runs (question, follows) SELECT $1, $2
+	err := db.QueryRow(ctx, `INSERT INTO runs (question, follows, about) SELECT $1, $2, $4
 		WHERE (SELECT count(*) FROM runs WHERE status IN ('queued', 'running')) < $3
-		RETURNING id`, question, follows, maxOpen).Scan(&id)
+		RETURNING id`, question, follows, maxOpen, about).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrBusy
 	}
@@ -66,7 +66,8 @@ type Run struct {
 	ID       int64
 	Question string
 	Asked    time.Time
-	Follows  *int64 // the run this one follows up, if any
+	Follows  *int64  // the run this one follows up, if any
+	About    *string // what the page was showing, if anything
 
 	db    *pgxpool.Pool
 	tries int
@@ -246,7 +247,7 @@ func (w *Worker) take(ctx context.Context) (*Run, error) {
 		WHERE id = (SELECT id FROM runs
 			WHERE status = 'queued' OR (status = 'running' AND lease_until < now())
 			ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id, question, created_at, follows, tries`, lease).Scan(&r.ID, &r.Question, &r.Asked, &r.Follows, &r.tries)
+		RETURNING id, question, created_at, follows, about, tries`, lease).Scan(&r.ID, &r.Question, &r.Asked, &r.Follows, &r.About, &r.tries)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

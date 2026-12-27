@@ -20,7 +20,7 @@ func worker(db *pgxpool.Pool, do func(context.Context, *Run) error) *Worker {
 
 func add(t *testing.T, db *pgxpool.Pool) int64 {
 	t.Helper()
-	id, err := Add(t.Context(), db, "Why did DEMO fall?", nil)
+	id, err := Add(t.Context(), db, "Why did DEMO fall?", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestTooManyWaiting(t *testing.T) {
 	for range maxOpen {
 		add(t, db)
 	}
-	if _, err := Add(t.Context(), db, "one more", nil); !errors.Is(err, ErrBusy) {
+	if _, err := Add(t.Context(), db, "one more", nil, nil); !errors.Is(err, ErrBusy) {
 		t.Errorf("one too many: %v", err)
 	}
 	next(t, worker(db, func(context.Context, *Run) error { return nil }), true)

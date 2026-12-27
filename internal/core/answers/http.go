@@ -47,8 +47,9 @@ func (a *API) handleModel(w http.ResponseWriter, _ *http.Request) {
 
 func (a *API) handleAsk(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Question string `json:"question"`
-		Follows  *int64 `json:"follows"`
+		Question string  `json:"question"`
+		Follows  *int64  `json:"follows"`
+		About    *string `json:"about"`
 	}
 	if !httpapi.Read(w, r, &in) {
 		return
@@ -56,6 +57,10 @@ func (a *API) handleAsk(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(in.Question)
 	if n := utf8.RuneCountInString(q); n == 0 || n > maxQuestion || strings.ContainsRune(q, 0) {
 		httpapi.Error(w, http.StatusUnprocessableEntity, "bad_question", fmt.Sprintf("A question needs 1 to %d characters.", maxQuestion))
+		return
+	}
+	if in.About != nil && (len(*in.About) > 20 || strings.ContainsRune(*in.About, 0)) {
+		httpapi.Error(w, http.StatusUnprocessableEntity, "bad_question", "The request wasn't understood.")
 		return
 	}
 	if a.Model == "" {
@@ -75,7 +80,7 @@ func (a *API) handleAsk(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	id, err := runs.Add(r.Context(), a.DB, q, in.Follows)
+	id, err := runs.Add(r.Context(), a.DB, q, in.Follows, in.About)
 	switch {
 	case err == nil:
 		httpapi.JSON(w, http.StatusCreated, map[string]int64{"id": id})

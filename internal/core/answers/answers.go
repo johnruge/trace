@@ -81,6 +81,9 @@ func (a *Answerer) Do(ctx context.Context, r *runs.Run) error {
 		return err
 	}
 	questions := []string{r.Question}
+	if r.About != nil {
+		questions = append(questions, *r.About)
+	}
 	for _, e := range earlier {
 		questions = append(questions, e.question)
 	}
