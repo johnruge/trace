@@ -20,6 +20,7 @@ flowchart TD
 2. The server finds the company in the SEC's list, kept in memory for a day.
 3. It asks the SEC for the company's filings and picks the 10 newest 8-K, 10-Q and 10-K.
 4. It downloads the ones not already saved, three at a time, sharing one rate limit.
+   The time the SEC accepted each one comes from the filing's own page.
 5. Each filing and its documents are saved in one transaction: all of it or none of it.
    That is why Stop, Ctrl+C or a crash never leaves half a filing.
 
