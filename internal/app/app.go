@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/johnruge/trace/internal/core/auth"
+	"github.com/johnruge/trace/internal/core/fetch"
 	"github.com/johnruge/trace/internal/core/httpapi"
 	"github.com/johnruge/trace/internal/core/runs"
 	"github.com/johnruge/trace/internal/stockpack/filings"
@@ -85,7 +86,8 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, secTransport http.Ro
 	if err != nil {
 		return err
 	}
-	pack := &filings.Service{DB: db, SEC: sec.New(cfg.SECContact, secTransport), Log: log}
+	secLimit := fetch.SharedLimit(db, "sec", sec.Every)
+	pack := &filings.Service{DB: db, SEC: sec.New(cfg.SECContact, secLimit, secTransport), Log: log}
 	handler, err := httpapi.New(httpapi.Config{
 		Auth: a, Origin: cfg.Origin, Log: log, Healthy: db.Ping,
 		Packs: []func(*http.ServeMux){pack.Routes, (&runs.API{DB: db, Log: log}).Routes},

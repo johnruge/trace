@@ -29,7 +29,7 @@ func TestCleanTicker(t *testing.T) {
 func TestCompanyListIsDownloadedOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fake := &sectest.SEC{}
-		c := sec.New("test@example.com", fake)
+		c := sec.New("test@example.com", fetch.MemoryLimit(sec.Every), fake)
 		co, err := c.Company(t.Context(), "DEMO")
 		if err != nil || co.CIK != 1 || co.Name != "Demo Motors, Inc." {
 			t.Fatalf("got %+v, %v", co, err)
@@ -51,7 +51,7 @@ func TestIdentifiesItselfToTheSEC(t *testing.T) {
 			}
 			return 0
 		}}
-		if _, err := sec.New("test@example.com", fake).Company(t.Context(), "DEMO"); err != nil {
+		if _, err := sec.New("test@example.com", fetch.MemoryLimit(sec.Every), fake).Company(t.Context(), "DEMO"); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -59,7 +59,7 @@ func TestIdentifiesItselfToTheSEC(t *testing.T) {
 
 func TestRecentKeepsOnlyWantedForms(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		got, err := sec.New("t@example.com", &sectest.SEC{}).Recent(t.Context(), 1, 10)
+		got, err := sec.New("t@example.com", fetch.MemoryLimit(sec.Every), &sectest.SEC{}).Recent(t.Context(), 1, 10)
 		if err != nil || len(got) != 10 {
 			t.Fatalf("got %d filings, %v", len(got), err)
 		}
@@ -79,7 +79,7 @@ func TestRecentKeepsOnlyWantedForms(t *testing.T) {
 
 func TestEarningsFilingIncludesPressRelease(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		docs, _, err := sec.New("t@example.com", &sectest.SEC{}).Documents(t.Context(),
+		docs, _, err := sec.New("t@example.com", fetch.MemoryLimit(sec.Every), &sectest.SEC{}).Documents(t.Context(),
 			sec.Filing{Accession: sectest.EarningsAccession, CIK: 1, Form: "8-K", PrimaryDoc: "main.htm"})
 		if err != nil {
 			t.Fatal(err)
@@ -104,7 +104,7 @@ func TestEarningsFilingIncludesPressRelease(t *testing.T) {
 
 func TestAcceptedTimeComesFromTheFilingPage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := sec.New("t@example.com", &sectest.SEC{})
+		c := sec.New("t@example.com", fetch.MemoryLimit(sec.Every), &sectest.SEC{})
 		recent, err := c.Recent(t.Context(), 1, 10)
 		if err != nil {
 			t.Fatal(err)
@@ -123,7 +123,7 @@ func TestAcceptedTimeComesFromTheFilingPage(t *testing.T) {
 
 func TestRefusalIsReported(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c := sec.New("t@example.com", &sectest.SEC{Before: func(*http.Request) int { return 403 }})
+		c := sec.New("t@example.com", fetch.MemoryLimit(sec.Every), &sectest.SEC{Before: func(*http.Request) int { return 403 }})
 		if _, err := c.Company(t.Context(), "DEMO"); !errors.Is(err, fetch.ErrRefused) {
 			t.Fatalf("got %v", err)
 		}

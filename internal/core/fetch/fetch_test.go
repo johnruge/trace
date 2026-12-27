@@ -23,7 +23,7 @@ func reply(status int, body string) *http.Response {
 
 func client(rt roundTrip) *Client {
 	return New(Options{
-		Hosts: []string{"good.example"}, UserAgent: "Trace test", Every: 220 * time.Millisecond,
+		Hosts: []string{"good.example"}, UserAgent: "Trace test", Limit: MemoryLimit(220 * time.Millisecond),
 		MaxBytes: 100, Timeout: 30 * time.Second, Cooldown: time.Minute, Transport: rt,
 	})
 }
@@ -71,10 +71,14 @@ func TestRefusalPausesEveryone(t *testing.T) {
 				}
 				return reply(200, "ok"), nil
 			})
+			start := time.Now()
 			for range 3 {
 				if _, _, err := c.Get(t.Context(), "https://good.example/"); !errors.Is(err, ErrRefused) {
 					t.Fatalf("got %v, want ErrRefused", err)
 				}
+			}
+			if took := time.Since(start); took > time.Second {
+				t.Fatalf("took %v to refuse; retrying is pointless", took)
 			}
 			if calls != 1 {
 				t.Fatalf("sent %d requests while refused, want 1", calls)
@@ -162,7 +166,7 @@ func TestRedirectToAnotherHostIsBlocked(t *testing.T) {
 }
 
 func TestAllowedNameOnPrivateNetworkIsBlocked(t *testing.T) {
-	c := New(Options{Hosts: []string{"localhost"}, Every: time.Millisecond, MaxBytes: 1, Timeout: 5 * time.Second})
+	c := New(Options{Hosts: []string{"localhost"}, Limit: MemoryLimit(time.Millisecond), MaxBytes: 1, Timeout: 5 * time.Second})
 	if _, _, err := c.Get(t.Context(), "https://localhost/"); !errors.Is(err, ErrBlocked) {
 		t.Fatalf("got %v, want ErrBlocked", err)
 	}
