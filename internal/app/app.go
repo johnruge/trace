@@ -13,20 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
-	"github.com/johnruge/trace/internal/core/agent"
-	"github.com/johnruge/trace/internal/core/answers"
 	"github.com/johnruge/trace/internal/core/auth"
 	"github.com/johnruge/trace/internal/core/fetch"
 	"github.com/johnruge/trace/internal/core/httpapi"
-	"github.com/johnruge/trace/internal/core/runs"
 	"github.com/johnruge/trace/internal/stockpack/filings"
 	"github.com/johnruge/trace/internal/stockpack/sec"
 	"github.com/johnruge/trace/internal/store"
 )
-
-const defaultListen = "127.0.0.1:8081"
 
 type Config struct {
 	Listen       string
@@ -34,13 +27,6 @@ type Config struct {
 	PasswordHash string
 	Origin       *url.URL
 	SECContact   string
-	Model        string // the model's name, or empty if none is set
-}
-
-// Demo replaces the outside world with invented parts. It is nil on a real site.
-type Demo struct {
-	SEC   http.RoundTripper
-	Model agent.Model
 }
 
 // FromEnv reads settings and reports every problem at once.
@@ -60,14 +46,10 @@ func FromEnv() (Config, error) {
 		SECContact:   need("SEC_CONTACT"),
 	}
 	if c.Listen == "" {
-		c.Listen = defaultListen
+		c.Listen = "127.0.0.1:8081"
 	}
-	if err := checkContact(c.SECContact); err != nil {
-		problems = append(problems, err)
-	}
-	// Only the worker calls the model, so the key never reaches this program.
-	if os.Getenv("MODEL_URL") != "" {
-		c.Model = need("MODEL_NAME")
+	if c.SECContact != "" && (!strings.Contains(c.SECContact, "@") || strings.ContainsAny(c.SECContact, "\r\n")) {
+		problems = append(problems, errors.New("SEC_CONTACT must include an email address; the SEC requires it"))
 	}
 	if raw := need("PUBLIC_ORIGIN"); raw != "" {
 		u, err := parseOrigin(raw)
@@ -77,13 +59,6 @@ func FromEnv() (Config, error) {
 		c.Origin = u
 	}
 	return c, errors.Join(problems...)
-}
-
-func checkContact(contact string) error {
-	if contact != "" && (!strings.Contains(contact, "@") || strings.ContainsAny(contact, "\r\n")) {
-		return errors.New("SEC_CONTACT must include an email address; the SEC requires it")
-	}
-	return nil
 }
 
 func parseOrigin(raw string) (*url.URL, error) {
@@ -98,8 +73,9 @@ func parseOrigin(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// Run serves until ctx is cancelled, then stops cleanly.
-func Run(ctx context.Context, cfg Config, log *slog.Logger, demo *Demo) error {
+// Run serves until ctx is cancelled, then stops cleanly. secTransport is nil
+// except in the demo server, which passes a fake SEC.
+func Run(ctx context.Context, cfg Config, log *slog.Logger, secTransport http.RoundTripper) error {
 	db, err := store.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -109,30 +85,15 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, demo *Demo) error {
 	if err != nil {
 		return err
 	}
-	ask := &answers.API{DB: db, Log: log, Model: cfg.Model}
-	if demo != nil {
-		ask.Model, ask.StandIn = "stand-in", true
-	}
+	secLimit := fetch.SharedLimit(db, "sec", sec.Every)
+	pack := &filings.Service{DB: db, SEC: sec.New(cfg.SECContact, secLimit, secTransport), Log: log}
 	handler, err := httpapi.New(httpapi.Config{
 		Auth: a, Origin: cfg.Origin, Log: log, Healthy: db.Ping,
-		Packs: []func(*http.ServeMux){newPack(db, cfg.SECContact, log, demo).Routes, (&runs.API{DB: db, Log: log}).Routes, ask.Routes},
+		Packs: []func(*http.ServeMux){pack.Routes},
 	})
 	if err != nil {
 		return err
 	}
-	return serve(ctx, cfg.Listen, handler, log)
-}
-
-func newPack(db *pgxpool.Pool, contact string, log *slog.Logger, demo *Demo) *filings.Service {
-	var transport http.RoundTripper
-	if demo != nil {
-		transport = demo.SEC
-	}
-	// The site and the worker share one limit, because the SEC counts them together.
-	return &filings.Service{DB: db, Log: log, SEC: sec.New(contact, fetch.SharedLimit(db, "sec", sec.Every), transport)}
-}
-
-func serve(ctx context.Context, listen string, handler http.Handler, log *slog.Logger) error {
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -143,7 +104,7 @@ func serve(ctx context.Context, listen string, handler http.Handler, log *slog.L
 		// Tying requests to ctx makes downloads stop as soon as Ctrl+C is pressed.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-	ln, err := net.Listen("tcp", listen)
+	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
 	}

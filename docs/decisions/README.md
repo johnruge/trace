@@ -2,15 +2,10 @@
 
 Each entry says what we chose, why, what it costs, and when to reconsider.
 
-## 1. One Go program, run two ways
-The site and the worker that answers questions are the same program and image,
-started with different commands in separate containers. A crash or a slow answer
-in one doesn't stop the other. Looking up a ticker still happens in the site, so
-closing the page stops that work; what was finished stays saved.
-
-The queue for the worker is a Postgres table, not a separate queue program: one
-less thing to run, back up and secure. The cost: workers ask for work every two
-seconds instead of being told. **Reconsider** if many workers share the queue.
+## 1. One Go program
+Serving pages and downloading filings happen in the same program. It is simpler
+to run and debug. The cost: a long lookup is tied to the open page, so closing it
+stops the work; what was finished stays saved.
 
 ## 2. The SEC rate limit lives in Postgres
 Everything that contacts the SEC shares one limit that leaves 220 ms between
@@ -66,21 +61,15 @@ The cost: an 8-K can arrive days after the news it reports, and is then matched
 to a later day than the one the news moved. **Reconsider** when news with its own
 times is added in phase 6, or if the exchanges change their hours.
 
-## 11. Money is set aside before each model call
-A call's cost is known only afterwards, so checking what was already spent could
-let the last call go far over a limit. Trace first records the most the call could
-cost, and corrects it later. A crash leaves the higher number. The day is the last
-24 hours, so the limit can't be spent twice around midnight. The cost: Trace can
-stop a little before the limit is really reached.
+## 11. No AI inside Trace
+Trace finds passages and figures by rules, and never writes an answer itself. It
+is meant to be a tool: people read the passage, and their own AI agents can use it
+too. That makes it free to run, quick, the same every time, and impossible to talk
+into making something up. The cost: it can't explain or combine what it finds, and
+understands only wording it has rules for. An earlier version had an agent with
+its own model; it is in the history up to commit 26cfb84.
 
-## 12. The model answers in plain JSON, not with built-in tool calls
-Many servers support tool calls or fixed answer formats, but each a little
-differently, and local models often don't. Asking for one JSON object works
-everywhere. The cost: a weak model sometimes answers with something else, so Trace
-asks a second time and then gives up. **Reconsider** if that happens often.
-
-## 13. Rules find the company, not the model
-Matching tickers and names from the SEC's list is free, instant and the same every
-time, and a mistake here would send the agent to the wrong filings. When it finds
-none or several, Trace asks. The cost: nicknames that the list doesn't have, such
-as "Big Blue", aren't understood. **Reconsider** with real questions in phase 5.
+## 12. Rules find the company
+Matching tickers and names from the SEC's list is free and instant, and a mistake
+would lead to the wrong filings. When it finds none or several, Trace asks. The
+cost: nicknames that the list doesn't have, such as "Big Blue", aren't understood.

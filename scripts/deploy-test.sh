@@ -33,12 +33,11 @@ deploy() {
 }
 # running <server> <caddy>: these two are live, and the page and API answer
 running() {
-  for pair in "server $1" "worker $1" "caddy $2"; do
+  for pair in "server $1" "caddy $2"; do
     now=$(docker inspect --format '{{.Image}}' "$(docker compose ps --quiet "${pair%% *}")")
     [ "$now" = "$(docker image inspect --format '{{.Id}}' "${pair#* }")" ] || fail "expected ${pair#* } to be running"
   done
   docker compose exec -T caddy wget -qO- http://127.0.0.1/ | grep -q '<div id="root">' || fail "the page is missing"
-  docker compose exec -T worker /server healthcheck || fail "the worker is not healthy"
   docker compose exec -T caddy wget -qO- http://127.0.0.1/api/health || fail "the API does not answer"
 }
 
@@ -53,7 +52,7 @@ ADMIN_PASSWORD_HASH=$(echo "only for this test" | docker run --rm -i --network n
 
 # A first version that fails has nothing to go back to, so the site stays off.
 deploy fails "$p-app:no-start" "$p-web:1"
-[ -z "$(docker compose ps --quiet --status running server worker caddy)" ] || fail "a broken first version was left running"
+[ -z "$(docker compose ps --quiet --status running server caddy)" ] || fail "a broken first version was left running"
 
 deploy works "$p-app:1" "$p-web:1"
 running "$p-app:1" "$p-web:1"

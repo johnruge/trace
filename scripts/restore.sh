@@ -23,11 +23,10 @@ if ! docker compose exec -T db pg_restore --username trace_owner --dbname trace_
 fi
 
 old="trace_before_$(date -u +%Y%m%d_%H%M%S)"
-running=$(docker compose ps --services --status running server worker)
-# $running is unquoted to give one name to each argument.
-start() { [ -z "$running" ] || docker compose start --wait $running; }
+running=$(docker compose ps --quiet --status running server)
+start() { [ -z "$running" ] || docker compose start --wait server; }
 trap start EXIT
-[ -z "$running" ] || docker compose stop $running
+[ -z "$running" ] || docker compose stop server
 admin --single-transaction \
       --command "ALTER DATABASE trace RENAME TO $old" \
       --command 'ALTER DATABASE trace_restoring RENAME TO trace'
@@ -44,19 +43,6 @@ if ! docker compose run --rm migrate; then
   echo "That backup could not be updated. The database from before is back." >&2
   exit 1
 fi
-
-# Questions that were waiting when the backup was made would be answered, and
-# paid for, again. Money spent since then must still count towards the day's limit.
-owner() { docker compose exec -T db psql --quiet --no-align --tuples-only --set ON_ERROR_STOP=1 --username trace_owner --dbname "$@"; }
-recent="SELECT coalesce(sum(cost_microdollars), 0)::bigint FROM model_calls WHERE made_at > now() - interval '24 hours'"
-carry_over() {
-  owner trace --command "UPDATE runs SET status = 'stopped', finished_at = now(), lease_until = NULL WHERE status IN ('queued', 'running')" || return 1
-  [ -n "$(owner "$old" --command "SELECT to_regclass('public.model_calls')")" ] || return 0
-  spent=$(owner "$old" --command "$recent") && counted=$(owner trace --command "$recent") || return 1
-  [ "$spent" -le "$counted" ] || owner trace --command "INSERT INTO model_calls (job, model, cost_microdollars)
-    VALUES ('spent before a restore', '', $((spent - counted)))"
-}
-carry_over || echo "Warning: unfinished questions may run again, and today's spending may not be counted." >&2
 start
 echo "Restored. The database from before is kept as $old."
 echo "Once you are happy with it, delete the old one with:"

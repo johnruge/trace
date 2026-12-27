@@ -23,7 +23,7 @@ new_caddy=$(id "$2" || { docker pull --quiet "$2" >&2 && id "$2"; })
 old_server=$(id "$server" || true)
 old_caddy=$(id "$caddy" || true)
 
-start() { docker compose up -d --no-deps --wait --wait-timeout 120 server worker caddy; }
+start() { docker compose up -d --no-deps --remove-orphans --wait --wait-timeout 120 server caddy; }
 
 docker compose up -d --wait db
 scripts/backup.sh
@@ -35,7 +35,7 @@ undo() {
   trap - EXIT
   trap '' HUP INT TERM PIPE
   if [ -z "$old_server" ] || [ -z "$old_caddy" ]; then
-    docker compose stop server worker caddy >/dev/null 2>&1 || true
+    docker compose stop server caddy >/dev/null 2>&1 || true
     docker image rm "$server" "$caddy" >/dev/null 2>&1 || true
     echo "The deploy did not finish, and there is no version from before. The site is off." >&2
     exit 1
@@ -46,7 +46,7 @@ undo() {
     echo "The deploy did not finish. The version from before is back." >&2
   else
     echo "The deploy did not finish, and the version from before did not start. The site may be down." >&2 || true
-    docker compose logs --no-color --tail 20 server worker caddy >&2 || true
+    docker compose logs --no-color --tail 20 server caddy >&2 || true
   fi
   exit 1
 }
@@ -60,7 +60,7 @@ docker tag "$new_caddy" "$caddy"
 # going back never needs to undo one.
 docker compose run --rm migrate
 if ! start; then
-  docker compose logs --no-color --tail 20 server worker caddy >&2 || true
+  docker compose logs --no-color --tail 20 server caddy >&2 || true
   exit 1
 fi
 trap - EXIT HUP INT TERM

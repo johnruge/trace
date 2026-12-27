@@ -1,22 +1,15 @@
 # Trace
 
-An open-source research agent that shows its evidence. Its first question is
-"why did this stock move?"
-
-The goal: **every claim links to a real quote you can check, and Trace tells you
-how strong the evidence is.** It does not claim to prove why a price moved.
+An open-source tool for finding things in SEC filings, for people and for AI
+agents. There is no AI inside it: rules find the filing, and you read the source.
 
 ## What works today
 
-- **Read filings.** Enter a stock ticker to see the company's 10 most recent 8-K,
-  10-Q and 10-K filings, including 8-K press releases.
-- **Ask a question.** An AI model that you choose searches those filings and makes
-  claims. Trace removes every claim whose quote isn't really in the filing, or that
-  a second check says it doesn't support. Click a quote to see it in the filing.
+Enter a stock ticker to see the company's 10 most recent 8-K, 10-Q and 10-K
+filings, including 8-K press releases, and read their text.
 
-**Not yet:** this has only been tested with a scripted stand-in, never with a real
-model. There are no share prices or news, so Trace doesn't know whether or when a
-price moved. The second check is itself a model, and can be wrong.
+Being built next: plain questions, such as "has Tesla changed leadership
+recently?", that lead straight to the passage. See [the plan](docs/plan.md).
 
 ## Run it
 
@@ -26,21 +19,12 @@ You need Docker with Compose.
 2. `docker compose up --build`
 3. Open http://localhost:8080
 
-To look around with invented data, no SEC, no AI and no cost, run this instead of
-step 2, then ask "Why did Demo Motors fall?":
+To look around with invented data and no contact with the SEC, run this instead of
+step 2, then look up `DEMO`:
 
     docker compose -f compose.yaml -f compose.demo.yaml up --build
 
 Your data stays in a Docker volume. `docker compose down` keeps it.
-
-## Answer questions
-
-Trace only looks up tickers until you add a model to `.env`. Any server that speaks
-the OpenAI chat format works, hosted or on your own computer. [.env.example](.env.example)
-lists the settings. You must also say what the model costs and the most it may spend
-on one question and in 24 hours; without those limits, no model is called.
-
-Your questions and parts of the filings are sent to that model's server.
 
 ## Back it up
 
