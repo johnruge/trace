@@ -13,8 +13,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/johnruge/trace/internal/core/agent"
 	"github.com/johnruge/trace/internal/stockpack/sec"
 )
@@ -54,21 +52,16 @@ func (s *Service) listFilings(ctx context.Context, input string) (agent.Result, 
 	if !ok {
 		return shown("%q is not a ticker.", input)
 	}
-	co, err := s.SEC.Company(ctx, ticker)
+	co, _, err := s.company(ctx, ticker)
 	if errors.Is(err, sec.ErrUnknownTicker) {
 		return shown("No company uses the ticker %s.", ticker)
 	}
 	if err != nil {
 		return agent.Result{}, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT accession FROM filings WHERE cik = $1
-		ORDER BY filing_date DESC, accession DESC LIMIT $2`, co.CIK, maxListed+1)
+	ids, err := s.newest(ctx, co.CIK, maxListed+1)
 	if err != nil {
-		return agent.Result{}, fmt.Errorf("list filings: %w", err)
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return agent.Result{}, fmt.Errorf("list filings: %w", err)
+		return agent.Result{}, err
 	}
 	if len(ids) == 0 {
 		return shown("No filings are saved for %s (%s).", co.Name, ticker)

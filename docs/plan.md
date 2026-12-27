@@ -57,7 +57,7 @@ The reasons behind the code are in [decisions](decisions/README.md).
 ## Phase 1: ticker to saved filings
 
 - [x] **1.1 Look up a ticker.** Login, chat page, safe downloads, saved filings.
-- [ ] **1.2 Show saved filings when the SEC can't be reached.** Save the ticker
+- [x] **1.2 Show saved filings when the SEC can't be reached.** Save the ticker
   with the company. If the SEC refuses or is down, show what is saved and say
   plainly that newer filings couldn't be checked.
   *Done when:* a saved company still works during a pause and after a restart.
