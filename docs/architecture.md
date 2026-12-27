@@ -37,7 +37,10 @@ takes it. The code is in `internal/core/runs`.
 - A worker holds a run for five minutes. Starting or saving a step starts that again.
   If the time runs out, another worker may take the run, and the first one can no
   longer save anything to it.
-- A run that stops its worker three times is marked as failed.
+- A run that crashes its worker three times is marked as failed.
+- `GET /api/runs/{id}` says how a run is going and which steps are finished.
+  `POST /api/runs/{id}/stop` ends it for good. Its worker looks every two seconds,
+  and drops the step it was on. Finished steps stay saved.
 
 ## Where the code lives
 

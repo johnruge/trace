@@ -41,7 +41,7 @@ func check(t *testing.T, db *pgxpool.Pool, id int64, status string, tries int) {
 	var finished bool
 	err := db.QueryRow(context.Background(), `SELECT status, tries, finished_at IS NOT NULL FROM runs WHERE id = $1`, id).
 		Scan(&gotStatus, &gotTries, &finished)
-	if err != nil || gotStatus != status || gotTries != tries || finished != (status == "done" || status == "failed") {
+	if err != nil || gotStatus != status || gotTries != tries || finished != (status == "done" || status == "failed" || status == "stopped") {
 		t.Errorf("run is %s after %d tries, finished %v, %v; want %s after %d", gotStatus, gotTries, finished, err, status, tries)
 	}
 }

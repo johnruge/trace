@@ -28,7 +28,7 @@ const (
 	saveLimit = 5 * time.Second
 )
 
-var errLost = errors.New("another worker has taken over this run")
+var errLost = errors.New("the run was stopped or another worker has taken it over")
 
 // Add puts a question in the queue and returns the run's ID.
 func Add(ctx context.Context, db *pgxpool.Pool, question string) (int64, error) {
@@ -91,7 +91,7 @@ func Step[T any](ctx context.Context, r *Run, name string, do func(context.Conte
 	return out, nil
 }
 
-// hold starts the lease again, unless another worker has the run by now.
+// hold starts the lease again, unless the run was stopped or another worker has it.
 func (r *Run) hold(ctx context.Context, db interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 }) error {
@@ -153,10 +153,15 @@ func (w *Worker) next(ctx context.Context) (found bool, err error) {
 	}
 	log := w.Log.With("run", r.ID, "try", r.tries)
 	log.Info("run started", "saved_steps", len(r.saved))
-	err = w.Do(ctx, r)
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	go w.watch(runCtx, r, cancel)
+	err = w.Do(runCtx, r)
 	switch {
 	case err == nil:
 		err = r.end(ctx, `UPDATE runs SET status = 'done', finished_at = now(), lease_until = NULL`)
+	case errors.Is(err, errLost) || errors.Is(context.Cause(runCtx), errLost):
+		err = errLost
 	case ctx.Err() != nil:
 		// We were told to stop. That isn't the run's fault, so it doesn't count as a try.
 		log.Info("run put back in the queue")
@@ -166,10 +171,32 @@ func (w *Worker) next(ctx context.Context) (found bool, err error) {
 		err = r.end(ctx, `UPDATE runs SET status = 'failed', finished_at = now(), lease_until = NULL`)
 	}
 	if errors.Is(err, errLost) {
-		log.Warn("run taken over by another worker")
+		log.Info("run given up", "why", errLost)
 		return true, nil
 	}
 	return true, err
+}
+
+// watch cancels the work soon after the run is stopped, so that a slow or costly
+// step doesn't carry on for nothing.
+func (w *Worker) watch(ctx context.Context, r *Run, cancel context.CancelCauseFunc) {
+	tick := time.NewTicker(pollEach)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		var ours bool
+		err := w.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs
+			WHERE id = $1 AND tries = $2 AND status = 'running')`, r.ID, r.tries).Scan(&ours)
+		if err == nil && !ours {
+			cancel(errLost)
+			return
+		}
+		// After an error, look again next time. Saving a step checks this too.
+	}
 }
 
 func (w *Worker) take(ctx context.Context) (*Run, error) {
@@ -212,7 +239,7 @@ func (w *Worker) take(ctx context.Context) (*Run, error) {
 	return r, nil
 }
 
-// end applies the update, unless another worker has the run by now.
+// end applies the update, unless the run was stopped or another worker has it.
 func (r *Run) end(ctx context.Context, update string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveLimit)
 	defer cancel()
