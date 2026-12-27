@@ -18,6 +18,7 @@ export type LookupResult = {
   filings: Filing[];
   newCount: number;
   failed: { form: string; filingDate: string; sourceUrl: string; reason: string }[];
+  notChecked?: string; // why newer filings couldn't be looked for
 };
 
 export type DocumentText = {

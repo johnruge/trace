@@ -58,19 +58,29 @@ type Result struct {
 	Filings  []FilingInfo `json:"filings"`
 	NewCount int          `json:"newCount"`
 	Failed   []Failure    `json:"failed"`
+	// NotChecked says why newer filings couldn't be looked for. Usually empty.
+	NotChecked string `json:"notChecked,omitempty"`
 }
 
 // Lookup downloads any of the company's recent filings we don't have, then
 // returns the saved ones. Each filing is saved whole or not at all, so stopping
 // halfway is safe and asking again carries on from there.
+//
+// If the SEC can't be reached, it returns the saved filings and says so.
 func (s *Service) Lookup(ctx context.Context, ticker string) (Result, error) {
-	co, err := s.SEC.Company(ctx, ticker)
+	co, down, err := s.company(ctx, ticker)
 	if err != nil {
 		return Result{}, err
 	}
-	recent, err := s.SEC.Recent(ctx, co.CIK, perLookup)
-	if err != nil {
+	var recent []sec.Filing
+	if down == nil {
+		recent, down = s.SEC.Recent(ctx, co.CIK, perLookup)
+	}
+	if err := ctx.Err(); err != nil {
 		return Result{}, err
+	}
+	if down != nil {
+		return s.savedOnly(ctx, co, down)
 	}
 	ids := make([]string, len(recent))
 	for i, f := range recent {
@@ -106,6 +116,9 @@ func (s *Service) Lookup(ctx context.Context, ticker string) (Result, error) {
 			return Result{}, err
 		}
 	}
+	if err := s.remember(ctx, co); err != nil {
+		return Result{}, err
+	}
 	for i, f := range recent {
 		if info, ok := saved[f.Accession]; ok {
 			res.Filings = append(res.Filings, info)
@@ -116,6 +129,75 @@ func (s *Service) Lookup(ctx context.Context, ticker string) (Result, error) {
 		res.Failed = append(res.Failed, Failure{f.Form, f.FilingDate, f.IndexURL(), reason(errs[i])})
 	}
 	return res, nil
+}
+
+// company finds a company in the SEC's list or, when the list can't be reached,
+// among those looked up before. Then down says what went wrong with the SEC.
+func (s *Service) company(ctx context.Context, ticker string) (co sec.Company, down, err error) {
+	co, err = s.SEC.Company(ctx, ticker)
+	if err == nil || errors.Is(err, sec.ErrUnknownTicker) || ctx.Err() != nil {
+		return co, nil, err
+	}
+	co.Ticker = ticker
+	dbErr := s.DB.QueryRow(ctx, `SELECT cik, name FROM companies WHERE $1 = ANY (tickers)`, ticker).Scan(&co.CIK, &co.Name)
+	if errors.Is(dbErr, pgx.ErrNoRows) {
+		return co, nil, err
+	}
+	if dbErr != nil {
+		return co, nil, fmt.Errorf("find saved company: %w", dbErr)
+	}
+	return co, err, nil
+}
+
+// savedOnly is the answer when the SEC can't be reached. With nothing saved, that
+// is just an error.
+func (s *Service) savedOnly(ctx context.Context, co sec.Company, down error) (Result, error) {
+	ids, err := s.newest(ctx, co.CIK, perLookup)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(ids) == 0 {
+		return Result{}, down
+	}
+	s.Log.Warn("showing saved filings only", "cik", co.CIK, "err", down)
+	saved, err := s.load(ctx, ids)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Company: co, Failed: []Failure{}, NotChecked: "The SEC couldn't be reached."}
+	if errors.Is(down, fetch.ErrRefused) {
+		res.NotChecked = reason(down)
+	}
+	for _, id := range ids {
+		res.Filings = append(res.Filings, saved[id])
+	}
+	return res, nil
+}
+
+// newest lists a company's saved filings, newest first.
+func (s *Service) newest(ctx context.Context, cik int64, limit int) ([]string, error) {
+	rows, err := s.DB.Query(ctx, `SELECT accession FROM filings WHERE cik = $1
+		ORDER BY filing_date DESC, accession DESC LIMIT $2`, cik, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list filings: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("list filings: %w", err)
+	}
+	return ids, nil
+}
+
+// remember saves which company uses a ticker. A ticker can move to another
+// company, so it is taken away from any other.
+func (s *Service) remember(ctx context.Context, co sec.Company) error {
+	_, err := s.DB.Exec(ctx, `UPDATE companies
+		SET tickers = CASE WHEN cik = $1 THEN array_append(tickers, $2) ELSE array_remove(tickers, $2) END
+		WHERE (cik = $1) <> ($2 = ANY (tickers))`, co.CIK, co.Ticker)
+	if err != nil {
+		return fmt.Errorf("save ticker: %w", err)
+	}
+	return nil
 }
 
 func reason(err error) string {

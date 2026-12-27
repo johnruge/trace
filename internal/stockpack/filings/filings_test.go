@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -172,5 +173,66 @@ func TestAppCannotChangeSavedEvidence(t *testing.T) {
 		if _, err := s.DB.Exec(t.Context(), q); err == nil {
 			t.Errorf("allowed: %s", q)
 		}
+	}
+}
+
+func TestSavedFilingsWhenTheSECIsUnreachable(t *testing.T) {
+	t.Parallel()
+	fake := &sectest.SEC{}
+	s := service(t, fake)
+	before, err := s.Lookup(t.Context(), "DEMO")
+	if err != nil || before.NotChecked != "" {
+		t.Fatalf("%q, %v", before.NotChecked, err)
+	}
+	restarted := func(status int) *Service {
+		down := &sectest.SEC{Before: func(*http.Request) int { return status }}
+		return &Service{DB: s.DB, SEC: sec.New("test@example.com", fetch.MemoryLimit(sec.Every), down), Log: s.Log}
+	}
+	for status, want := range map[int]string{403: "The SEC is refusing requests for now.", 500: "The SEC couldn't be reached."} {
+		down := restarted(status)
+		r, err := down.Lookup(t.Context(), "DEMO")
+		if err != nil || r.NotChecked != want || !reflect.DeepEqual(r.Filings, before.Filings) || r.Company != before.Company {
+			t.Errorf("%d: %d filings of %v, %q, %v", status, len(r.Filings), r.Company, r.NotChecked, err)
+		}
+		if l, err := down.listFilings(t.Context(), "DEMO"); err != nil || !strings.Contains(l.Shown, "Demo Motors") {
+			t.Errorf("%d: the agent's list: %q, %v", status, l.Shown, err)
+		}
+		// Nothing is saved for this one, so there is nothing to show instead.
+		if _, err := down.Lookup(t.Context(), "NEW-B"); err == nil {
+			t.Errorf("%d: no error for a company that was never saved", status)
+		}
+	}
+
+	// Only the company's list of filings fails.
+	fake.Before = func(r *http.Request) int {
+		if strings.HasPrefix(r.URL.Path, "/submissions/") {
+			return 500
+		}
+		return 0
+	}
+	if r, err := s.Lookup(t.Context(), "DEMO"); err != nil || r.NotChecked == "" || len(r.Filings) != 10 {
+		t.Errorf("list only: %d filings, %q, %v", len(r.Filings), r.NotChecked, err)
+	}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if _, err := s.Lookup(stopped, "DEMO"); err == nil {
+		t.Error("a stopped lookup gave an answer")
+	}
+}
+
+func TestATickerMovesToAnotherCompany(t *testing.T) {
+	t.Parallel()
+	s := service(t, &sectest.SEC{})
+	if _, err := s.DB.Exec(t.Context(), `INSERT INTO companies VALUES (1, 'Old'), (2, 'New')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, co := range []sec.Company{{CIK: 1, Ticker: "A"}, {CIK: 1, Ticker: "B"}, {CIK: 1, Ticker: "A"}, {CIK: 2, Ticker: "A"}} {
+		if err := s.remember(t.Context(), co); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got string
+	if err := s.DB.QueryRow(t.Context(), `SELECT string_agg(cik || array_to_string(tickers, '+'), ' ' ORDER BY cik) FROM companies`).Scan(&got); err != nil || got != "1B 2A" {
+		t.Errorf("got %q, %v", got, err)
 	}
 }

@@ -118,7 +118,7 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
 }
 
 function Answer({ result, openDoc, onOpen }: { result: LookupResult; openDoc: number | null; onOpen: (id: number) => void }) {
-  const { company, filings, failed, newCount } = result;
+  const { company, filings, failed, newCount, notChecked } = result;
   return (
     <div className="answer">
       <p>
@@ -127,6 +127,9 @@ function Answer({ result, openDoc, onOpen }: { result: LookupResult; openDoc: nu
           ? "The SEC lists no recent 8-K, 10-Q or 10-K filings for it."
           : `Here are its ${filings.length} most recent saved filings${newCount > 0 ? `, ${newCount} of them new` : ""}.`}
       </p>
+      {notChecked && (
+        <p className="problem">{notChecked} Newer filings couldn't be checked, so some may be missing. These were saved earlier.</p>
+      )}
       <ul className="filings">
         {filings.map((f) => (
           <li key={f.accession}>

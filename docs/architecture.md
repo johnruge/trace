@@ -24,6 +24,10 @@ flowchart TD
 5. Each filing and its documents are saved in one transaction: all of it or none of it.
    That is why Stop, Ctrl+C or a crash never leaves half a filing.
 
+If the SEC refuses or can't be reached, the page shows the filings saved earlier
+and says that newer ones couldn't be checked. Trace remembers which tickers a
+company was looked up by, so this works after a restart too.
+
 Each document keeps the original file, its SHA-256 fingerprint and the extracted
 text. Later, quotes will be checked against that saved text.
 
