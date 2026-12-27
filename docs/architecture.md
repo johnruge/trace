@@ -47,6 +47,7 @@ takes it. The code is in `internal/core/runs`.
 | Folder | Job |
 |---|---|
 | `internal/core` | Login, web API basics, safe fetching. Knows nothing about stocks. |
+| `internal/core/quote` | Checks that a quote is really in a saved text. Not used by the site until phase 4's agent loop. |
 | `internal/stockpack` | SEC client, saved filings and their API routes |
 | `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used by the site until there are prices. |
 | `internal/store`, `migrations` | Database connection and tables |
@@ -74,8 +75,12 @@ flowchart LR
   S -->|no| X
 ```
 
-Code answers the first question. A separate model call answers the second and
-can be wrong, so the page always lets you open the source.
+Code answers the first question, and that part is built. Words, numbers and
+capitals must match exactly; only spacing and the style of quote marks and
+hyphens may differ. A quote can't start or end partway through a word or number.
+
+A separate model call answers the second and can be wrong, so the page always
+lets you open the source.
 
 ## From change to live site
 
