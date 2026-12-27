@@ -91,6 +91,29 @@ func TestPauseIsSharedAndNeverShortened(t *testing.T) {
 	}
 }
 
+func TestPauseStopsCallersAlreadyWaiting(t *testing.T) {
+	db := storetest.New(t)
+	for name, l := range map[string]Limit{
+		"shared": SharedLimit(db, "a", 2*time.Second),
+		"memory": MemoryLimit(2 * time.Second),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := l.Wait(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			waiting := make(chan error, 1)
+			go func() { waiting <- l.Wait(t.Context()) }()
+			time.Sleep(500 * time.Millisecond) // it has booked its turn by now
+			if err := l.Pause(t.Context(), time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-waiting; !errors.Is(err, ErrRefused) {
+				t.Fatalf("got %v, want ErrRefused", err)
+			}
+		})
+	}
+}
+
 func TestNoTurnIsBookedThatCannotBeUsed(t *testing.T) {
 	db := storetest.New(t)
 	l := SharedLimit(db, "a", 30*time.Second)

@@ -15,7 +15,8 @@ import (
 // A Limit decides when the next request to a source may be sent.
 type Limit interface {
 	// Wait returns when it is the caller's turn. During a pause it returns
-	// ErrRefused straight away.
+	// ErrRefused straight away, and if one starts while the caller waits, it
+	// returns ErrRefused when the turn comes.
 	Wait(context.Context) error
 	// Pause stops requests for this long. It never shortens an earlier pause.
 	Pause(context.Context, time.Duration) error
@@ -51,20 +52,27 @@ func (l *sharedLimit) Wait(ctx context.Context) error {
 		WHERE l.paused_until <= clock_timestamp() AND l.next_at <= clock_timestamp() + $3::interval
 		RETURNING next_at - $2::interval - clock_timestamp()`, l.source, l.every, longest).Scan(&wait)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return l.whyNot(ctx)
+		if err := l.checkPause(ctx); err != nil {
+			return err
+		}
+		return errors.New("too many requests are already waiting for this source")
 	}
 	if err != nil {
 		return fmt.Errorf("rate limit: %w", err)
 	}
+	if wait <= 0 {
+		return nil
+	}
 	select {
 	case <-time.After(wait):
-		return nil
+		// The source may have refused someone else in the meantime.
+		return l.checkPause(ctx)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-func (l *sharedLimit) whyNot(ctx context.Context) error {
+func (l *sharedLimit) checkPause(ctx context.Context) error {
 	var paused bool
 	err := l.db.QueryRow(ctx, `SELECT paused_until > clock_timestamp() FROM fetch_limits WHERE source = $1`,
 		l.source).Scan(&paused)
@@ -74,7 +82,7 @@ func (l *sharedLimit) whyNot(ctx context.Context) error {
 	if paused {
 		return ErrRefused
 	}
-	return errors.New("too many requests are already waiting for this source")
+	return nil
 }
 
 func (l *sharedLimit) Pause(ctx context.Context, d time.Duration) error {
@@ -103,13 +111,22 @@ func MemoryLimit(every time.Duration) Limit {
 }
 
 func (l *memoryLimit) Wait(ctx context.Context) error {
+	if err := l.checkPause(); err != nil {
+		return err
+	}
+	if err := l.turns.Wait(ctx); err != nil {
+		return err
+	}
+	return l.checkPause()
+}
+
+func (l *memoryLimit) checkPause() error {
 	l.mu.Lock()
-	paused := time.Now().Before(l.pausedUntil)
-	l.mu.Unlock()
-	if paused {
+	defer l.mu.Unlock()
+	if time.Now().Before(l.pausedUntil) {
 		return ErrRefused
 	}
-	return l.turns.Wait(ctx)
+	return nil
 }
 
 func (l *memoryLimit) Pause(_ context.Context, d time.Duration) error {
