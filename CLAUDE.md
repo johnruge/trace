@@ -2,7 +2,7 @@
 
 Read `docs/architecture.md` first. John reviews and merges everything.
 
-- Build one phase at a time, then stop. The phases are in `docs/architecture.md`.
+- Build one phase at a time, then stop. The phases and their tasks are in `docs/plan.md`; tick a task in the pull request that finishes it.
 - Ask before adding a dependency, spending money, or choosing a price or news source.
 - `internal/core` must never import `internal/stockpack`.
 - Call agent activity "runs" and "steps", never "traces".
