@@ -51,7 +51,7 @@ takes it. The code is in `internal/core/runs`.
 | `internal/core/claims` | Decides which claims may be shown: checks the quotes, asks a model whether they support the claim, and allows one fix. Used by the agent loop. |
 | `internal/core/agent` | The agent loop: a model looks things up, drafts claims and has them checked. Not used by the site until a model is chosen. |
 | `internal/stockpack` | SEC client, saved filings and their API routes |
-| `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used by the site until there are prices. |
+| `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used by the site until there are prices. [How well it does](move-report.md) on invented examples. |
 | `internal/store`, `migrations` | Database connection and tables |
 | `internal/app`, `cmd/server` | Settings, startup and clean shutdown |
 | `web` | The chat page |
