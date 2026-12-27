@@ -14,11 +14,8 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"sync"
 	"syscall"
 	"time"
-
-	"golang.org/x/time/rate"
 )
 
 var (
@@ -29,9 +26,9 @@ var (
 )
 
 type Options struct {
-	Hosts     []string      // exact host names allowed
-	UserAgent string        // sent with every request
-	Every     time.Duration // minimum gap between requests, across all callers
+	Hosts     []string // exact host names allowed
+	UserAgent string   // sent with every request
+	Limit     Limit    // when each request may be sent
 	MaxBytes  int64
 	Timeout   time.Duration // for one attempt
 	Cooldown  time.Duration // pause after a 403 or 429
@@ -43,9 +40,6 @@ type Options struct {
 type Client struct {
 	opt  Options
 	http *http.Client
-
-	mu          sync.Mutex
-	pausedUntil time.Time
 }
 
 func New(opt Options) *Client {
@@ -56,7 +50,7 @@ func New(opt Options) *Client {
 	c := &Client{opt: opt}
 	c.http = &http.Client{
 		// The guard sits below redirects, so every hop is checked and counted.
-		Transport: &guard{opt: opt, limiter: rate.NewLimiter(rate.Every(opt.Every), 1), next: base},
+		Transport: &guard{opt: opt, next: base},
 		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
 			if len(via) >= 3 {
 				return errors.New("too many redirects")
@@ -70,8 +64,8 @@ func New(opt Options) *Client {
 const attempts = 3
 
 // Get downloads one address. Server errors and dropped connections are retried
-// with growing pauses. A refusal pauses the whole client, because continuing to
-// knock is what gets an address banned.
+// with growing pauses. A refusal pauses everyone who shares the limit, because
+// continuing to knock is what gets an address banned.
 func (c *Client) Get(ctx context.Context, address string) ([]byte, string, error) {
 	var err error
 	for i := range attempts {
@@ -100,13 +94,6 @@ func (c *Client) Get(ctx context.Context, address string) ([]byte, string, error
 }
 
 func (c *Client) once(ctx context.Context, address string) (body []byte, kind string, again bool, err error) {
-	c.mu.Lock()
-	paused := time.Now().Before(c.pausedUntil)
-	c.mu.Unlock()
-	if paused {
-		return nil, "", false, ErrRefused
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, c.opt.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
@@ -115,13 +102,15 @@ func (c *Client) once(ctx context.Context, address string) (body []byte, kind st
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, "", !errors.Is(err, ErrBlocked), fmt.Errorf("fetch: %w", err)
+		return nil, "", !errors.Is(err, ErrBlocked) && !errors.Is(err, ErrRefused), fmt.Errorf("fetch: %w", err)
 	}
 	defer res.Body.Close()
 
 	switch {
 	case res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusTooManyRequests:
-		c.pause(res.Header.Get("Retry-After"))
+		if err := c.pause(ctx, res.Header.Get("Retry-After")); err != nil {
+			return nil, "", false, fmt.Errorf("%w: %w", ErrRefused, err)
+		}
 		return nil, "", false, ErrRefused
 	case res.StatusCode == http.StatusNotFound:
 		return nil, "", false, ErrNotFound
@@ -141,28 +130,28 @@ func (c *Client) once(ctx context.Context, address string) (body []byte, kind st
 	return body, res.Header.Get("Content-Type"), false, nil
 }
 
-func (c *Client) pause(retryAfter string) {
+func (c *Client) pause(ctx context.Context, retryAfter string) error {
 	wait := c.opt.Cooldown
 	if s, err := strconv.Atoi(retryAfter); err == nil {
 		wait = min(max(wait, time.Duration(s)*time.Second), time.Hour)
 	}
-	c.mu.Lock()
-	c.pausedUntil = time.Now().Add(wait)
-	c.mu.Unlock()
+	// The refusal counts for everyone, even if this caller has just given up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return c.opt.Limit.Pause(ctx, wait)
 }
 
 // guard checks the address, waits its turn, and adds our identity.
 type guard struct {
-	opt     Options
-	limiter *rate.Limiter
-	next    http.RoundTripper
+	opt  Options
+	next http.RoundTripper
 }
 
 func (g *guard) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !allowed(req.URL, g.opt.Hosts) {
 		return nil, ErrBlocked
 	}
-	if err := g.limiter.Wait(req.Context()); err != nil {
+	if err := g.opt.Limit.Wait(req.Context()); err != nil {
 		return nil, err
 	}
 	req = req.Clone(req.Context())

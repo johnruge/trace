@@ -27,6 +27,9 @@ var ErrUnknownTicker = errors.New("no company uses that ticker")
 const (
 	tickersURL = "https://www.sec.gov/files/company_tickers.json"
 	tickersTTL = 24 * time.Hour
+
+	// Every is the gap to leave between requests. 200 ms could fit 6 into one second.
+	Every = 220 * time.Millisecond
 )
 
 type Client struct {
@@ -39,12 +42,13 @@ type Client struct {
 
 // New builds a client that follows the SEC's fair-access rules: it says who is
 // asking, and stays under 5 requests in any second. The SEC's own limit is 10
-// per person, counted across all their machines. transport is nil outside tests.
-func New(contact string, transport http.RoundTripper) *Client {
+// per person, counted across all their machines, so everything that contacts the
+// SEC must share one limit. transport is nil outside tests.
+func New(contact string, limit fetch.Limit, transport http.RoundTripper) *Client {
 	return &Client{get: fetch.New(fetch.Options{
 		Hosts:     []string{"www.sec.gov", "data.sec.gov"},
 		UserAgent: "Trace " + contact,
-		Every:     220 * time.Millisecond, // 200 ms could fit 6 into one second
+		Limit:     limit,
 		MaxBytes:  30 << 20,
 		Timeout:   45 * time.Second,
 		Cooldown:  10 * time.Minute,

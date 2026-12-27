@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johnruge/trace/internal/core/fetch"
 	"github.com/johnruge/trace/internal/stockpack/sec"
 	"github.com/johnruge/trace/internal/stockpack/sec/sectest"
 	"github.com/johnruge/trace/internal/store/storetest"
 )
 
 func service(t *testing.T, fake *sectest.SEC) *Service {
-	return &Service{DB: storetest.New(t), SEC: sec.New("test@example.com", fake), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	return &Service{DB: storetest.New(t), SEC: sec.New("test@example.com", fetch.MemoryLimit(sec.Every), fake), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 }
 
 func count(t *testing.T, s *Service, table string) (n int) {
