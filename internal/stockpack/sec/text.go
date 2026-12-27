@@ -13,15 +13,10 @@ import (
 // Text turns a filing into plain text. Quotes will later be checked against
 // this, so it keeps every visible word and only tidies the spacing.
 func Text(content []byte, contentType string) (string, error) {
-	r, err := charset.NewReader(bytes.NewReader(content), contentType)
-	if err != nil {
-		return "", fmt.Errorf("unknown text encoding: %w", err)
-	}
-	decoded, err := io.ReadAll(r)
+	s, err := decode(content, contentType)
 	if err != nil {
 		return "", err
 	}
-	s := string(decoded)
 	if looksLikeHTML(s) {
 		root, err := html.Parse(strings.NewReader(s))
 		if err != nil {
@@ -34,10 +29,26 @@ func Text(content []byte, contentType string) (string, error) {
 	return tidy(s), nil
 }
 
+// decode reads old encodings, such as Windows-1252, into UTF-8.
+func decode(content []byte, contentType string) (string, error) {
+	r, err := charset.NewReader(bytes.NewReader(content), contentType)
+	if err != nil {
+		return "", fmt.Errorf("unknown text encoding: %w", err)
+	}
+	decoded, err := io.ReadAll(r)
+	return string(decoded), err
+}
+
 func looksLikeHTML(s string) bool {
 	head := strings.ToLower(s[:min(len(s), 4096)])
 	return strings.Contains(head, "<html") || strings.Contains(head, "<!doctype html") ||
 		strings.Contains(head, "<body") || strings.Contains(head, "<div") || strings.Contains(head, "<p")
+}
+
+// unseen reports whether a reader of the page never sees this element.
+func unseen(n *html.Node) bool {
+	style := strings.ReplaceAll(strings.ToLower(attr(n, "style")), " ", "")
+	return hidden[n.Data] || strings.Contains(style, "display:none")
 }
 
 var newLine = map[string]bool{
@@ -63,9 +74,11 @@ func plain(root *html.Node) string {
 			b.WriteString(spaces.Replace(n.Data)) // line breaks in the source are just spaces
 			return
 		case html.ElementNode:
-			style := strings.ReplaceAll(strings.ToLower(attr(n, "style")), " ", "")
-			if hidden[n.Data] || strings.Contains(style, "display:none") {
+			if unseen(n) {
 				return
+			}
+			if n.Data == "sup" {
+				b.WriteByte(' ') // or the footnote mark in 28,095¹ would read 28,0951
 			}
 		}
 		if n.Data == "td" || n.Data == "th" {

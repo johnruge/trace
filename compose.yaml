@@ -19,6 +19,7 @@ services:
     ports: ["127.0.0.1:${HTTP_PORT:-8080}:80"]
     volumes: ["caddy-data:/data", "caddy-config:/config"]
     networks: [front]
+    mem_limit: 256m
     depends_on:
       server: { condition: service_healthy }
 
@@ -27,9 +28,18 @@ services:
     build: { context: ., target: server }
     environment:
       DATABASE_URL: "postgres://trace_app:${APP_DB_PASSWORD:?run make setup}@db:5432/trace?sslmode=disable"
-      ADMIN_PASSWORD_HASH: "${ADMIN_PASSWORD_HASH:?run make setup}"
       SEC_CONTACT: "${SEC_CONTACT:?run make setup}"
       PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-http://localhost:8080}"
+      KEEP_READY: "${KEEP_READY:-25}"
+      DOWNLOADS: "${DOWNLOADS:-on}"
+      DAILY_SEC_REQUESTS: "${DAILY_SEC_REQUESTS:-5000}"
+      DAILY_SEC_MB: "${DAILY_SEC_MB:-2000}"
+      DATABASE_GB: "${DATABASE_GB:-10}"
+      GOMEMLIMIT: 800MiB
+      # Not used any more, but the version before this one won't start without it, and
+      # going back must work. Remove it in the next release.
+      ADMIN_PASSWORD_HASH: "${ADMIN_PASSWORD_HASH:-}"
+    mem_limit: 1g
     networks: [front, data]
     # Longer than the server's own 10 seconds to finish up.
     stop_grace_period: 15s
@@ -66,6 +76,8 @@ services:
       - db-data:/var/lib/postgresql
       - ./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
     networks: [data]
+    mem_limit: 1g
+    shm_size: 256m
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "trace"]
       interval: 5s

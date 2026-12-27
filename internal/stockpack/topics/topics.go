@@ -18,6 +18,11 @@ type Topic struct {
 	// Event topics happen on a day, so "in 2024" means filed in 2024. For others it
 	// means the report about 2024.
 	Event bool
+	// InReports means that 10-Ks and 10-Qs say more about it than 8-Ks do.
+	InReports bool
+	// Shared means its 8-K sections hold all kinds of news. Then an 8-K without a
+	// matching passage has nothing to do with the topic, and isn't shown.
+	Shared bool
 	// Confirm are beginnings of words, one of which must be in a passage before it
 	// counts as being about the topic. Empty means the section alone is enough.
 	Confirm []string
@@ -32,7 +37,8 @@ var All = []Topic{
 		Say: []string{"leadership", "leadership change", "change leadership", "changed leadership", "management change",
 			"ceo", "cfo", "coo", "cto", "chief executive", "chief financial officer", "chief operating officer", "president",
 			"executive", "officer", "resign*", "step down", "stepped down", "stepping down", "retire*", "successor", "appoint*",
-			"new boss", "ousted", "fired"},
+			"new boss", "ousted", "fired", "chief", "succession", "general counsel", "who runs", "who left", "departure", "depart*", "quit", "ceo leave", "ceo left", "ceo leaving", "cfo leave",
+			"cfo left", "cfo leaving"},
 		Items:   []string{"5.02"},
 		Confirm: []string{"resign", "retir", "step", "depart", "terminat", "remov", "cease", "appoint", "named", "promot", "elect", "succe", "join", "hire", "transition"},
 		Note:    "Shows changes a company reported, not who holds a job today. Item 5.02 also covers pay and new directors.",
@@ -56,15 +62,15 @@ var All = []Topic{
 		Items: []string{"2.02"},
 	},
 	{
-		ID: "guidance", Label: "Guidance",
-		Say:   []string{"guidance", "outlook", "forecast"},
+		ID: "guidance", Label: "Guidance", Shared: true,
+		Say:   []string{"guidance", "outlook", "forecast", "earnings guidance", "revenue guidance", "profit warning"},
 		Items: []string{"2.02", "7.01"}, Confirm: []string{"guidance", "outlook", "expect", "forecast"},
 	},
 	{
 		ID: "deal", Label: "Mergers and acquisitions", Event: true,
-		Say: []string{"acquisition", "acquire*", "acquiring", "merger", "merge", "buyout", "takeover", "divest*", "spin off", "spinoff",
-			"m&a", "sold its"},
-		Items: []string{"1.01", "1.02", "2.01", "7.01", "8.01"}, Confirm: []string{"merger", "acqui", "purchase agreement", "divest", "spin", "combination"},
+		Say: []string{"acquisition", "acquire*", "acquiring", "deal", "merger", "merge", "merged", "merging", "buyout", "takeover", "divest*", "spin off", "spinoff",
+			"m&a", "sold its", "bought", "buy a company", "buy any companies"},
+		Items: []string{"2.01", "1.01", "1.02", "7.01", "8.01"}, Confirm: []string{"merger", "acqui", "purchase agreement", "divest", "spin", "combination"},
 	},
 	{
 		ID: "agreement", Label: "Major agreements", Event: true,
@@ -84,7 +90,7 @@ var All = []Topic{
 	},
 	{
 		ID: "borrowing", Label: "New debt", Event: true,
-		Say:   []string{"debt", "credit facility", "new loan", "loan", "borrow*", "bond", "bond offering", "notes offering", "senior notes"},
+		Say:   []string{"debt", "total debt", "long term debt", "credit facility", "new loan", "loan", "borrow*", "bond", "bond offering", "notes offering", "senior notes"},
 		Items: []string{"2.03", "1.01", "8.01"}, Annual: []string{"7", "8"}, Quarterly: []string{"I-2", "I-1"},
 		Confirm: []string{"notes", "credit agreement", "loan", "indenture", "borrow", "debt"},
 	},
@@ -113,7 +119,7 @@ var All = []Topic{
 	},
 	{
 		ID: "auditor", Label: "Auditor", Event: true,
-		Say: []string{"auditor", "auditor change", "change of auditor", "changed its auditor", "accounting firm"}, Items: []string{"4.01"},
+		Say: []string{"auditor", "auditor change", "change of auditor", "changed its auditor", "who audits", "accounting firm"}, Items: []string{"4.01"},
 	},
 	{
 		ID: "restatement", Label: "Restated accounts", Event: true,
@@ -125,11 +131,11 @@ var All = []Topic{
 	},
 	{
 		ID: "bylaws", Label: "Bylaws and charter", Event: true,
-		Say:   []string{"bylaws", "bylaw", "charter", "articles of incorporation", "fiscal year change"},
+		Say:   []string{"bylaws", "bylaw", "corporate charter", "charter amendment", "articles of incorporation", "fiscal year change"},
 		Items: []string{"5.03"},
 	},
 	{
-		ID: "split", Label: "Stock split", Event: true,
+		ID: "split", Label: "Stock split", Event: true, Shared: true,
 		Say: []string{"stock split", "share split", "reverse split", "split"}, Items: []string{"5.03", "8.01", "7.01", "3.03"}, Confirm: []string{"split"},
 	},
 	{
@@ -141,24 +147,24 @@ var All = []Topic{
 		Say: []string{"code of ethics", "ethics waiver", "code of conduct"}, Items: []string{"5.05"},
 	},
 	{
-		ID: "buyback", Label: "Share buybacks", Event: true,
+		ID: "buyback", Label: "Share buybacks", Event: true, Shared: true,
 		Say:   []string{"buyback", "buy back", "share repurchase", "stock repurchase", "repurchase"},
 		Items: []string{"8.01", "7.01", "2.02"}, Annual: []string{"5"}, Quarterly: []string{"II-2"}, Confirm: []string{"repurchase", "buyback"},
 	},
 	{
-		ID: "dividend", Label: "Dividends", Event: true,
-		Say: []string{"dividend"}, Items: []string{"8.01", "7.01", "2.02"}, Annual: []string{"5"}, Confirm: []string{"dividend"},
+		ID: "dividend", Label: "Dividends", Event: true, Shared: true,
+		Say: []string{"dividend", "cash dividend", "pay a dividend", "pay dividend", "paid a dividend", "paid dividend"}, Items: []string{"8.01", "7.01", "2.02"}, Annual: []string{"5"}, Confirm: []string{"dividend"},
 	},
 	{
-		ID: "legal", Label: "Legal proceedings", Event: true,
+		ID: "legal", Label: "Legal proceedings", Event: true, InReports: true, Shared: true,
 		Say: []string{"lawsuit", "litigation", "sued", "legal proceeding", "investigation", "subpoena", "settlement", "antitrust", "legal"},
 		// These sections often only point to a note in the accounts, so those are searched too.
 		Annual: []string{"3", "8"}, Quarterly: []string{"II-1", "I-1"}, Items: []string{"8.01"},
-		Confirm: []string{"legal", "litigat", "lawsuit", "court", "complaint", "plaintiff", "investigat", "subpoena", "settle", "antitrust"},
+		Confirm: []string{"legal proceeding", "legal matter", "litigat", "lawsuit", "court", "complaint", "plaintiff", "defendant", "class action", "investigation", "subpoena", "antitrust", "allege"},
 	},
 	{
 		ID: "risks", Label: "Risk factors",
-		Say: []string{"risk factor", "risk", "threat"}, Annual: []string{"1A"}, Quarterly: []string{"II-1A"},
+		Say: []string{"risk factors", "risk factor", "risk", "threat"}, Annual: []string{"1A"}, Quarterly: []string{"II-1A"},
 		Note: "A 10-Q lists only important changes to the risks since the last 10-K.",
 	},
 	{
@@ -172,7 +178,8 @@ var All = []Topic{
 	},
 	{
 		ID: "discussion", Label: "Management's discussion",
-		Say:    []string{"md&a", "management discussion", "management's discussion", "liquidity", "margin", "gross margin", "operating margin", "cash flow", "free cash flow"},
+		Say: []string{"md&a", "management discussion", "management's discussion", "liquidity", "margin", "gross margin", "operating margin", "profit margin", "net margin",
+			"working capital", "cash burn", "cash flow", "free cash flow"},
 		Annual: []string{"7"}, Quarterly: []string{"I-2"},
 	},
 	{

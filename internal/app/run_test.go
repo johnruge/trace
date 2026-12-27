@@ -3,7 +3,6 @@ package app
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -13,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnruge/trace/internal/core/auth"
+	"github.com/johnruge/trace/internal/stockpack/filings"
 	"github.com/johnruge/trace/internal/stockpack/sec/sectest"
 	"github.com/johnruge/trace/internal/store/storetest"
 )
@@ -22,22 +21,18 @@ import (
 // catches parts that work alone but aren't connected.
 func TestRunServesTheWholeSite(t *testing.T) {
 	t.Parallel()
-	password := rand.Text()
-	hash, err := auth.HashPassword(password)
-	if err != nil {
-		t.Fatal(err)
-	}
 	origin, _ := url.Parse("http://localhost:8080")
 	cfg := Config{
 		Listen: "127.0.0.1:0", DatabaseURL: storetest.New(t).Config().ConnString(),
-		PasswordHash: hash, Origin: origin, SECContact: "test@example.invalid",
+		Origin: origin, SECContact: "test@example.invalid",
+		Limits: filings.Limits{Requests: 1000, Bytes: 1 << 30, DatabaseBytes: 1 << 40},
 	}
 	logs, w := io.Pipe()
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	stopped := make(chan error, 1)
 	go func() {
-		err := Run(ctx, cfg, slog.New(slog.NewJSONHandler(w, nil)), &sectest.SEC{})
+		err := Run(ctx, cfg, slog.New(slog.NewJSONHandler(w, nil)), &Demo{SEC: &sectest.SEC{}, Now: func() time.Time { return sectest.Day }})
 		w.Close()
 		stopped <- err
 	}()
@@ -79,13 +74,15 @@ func TestRunServesTheWholeSite(t *testing.T) {
 	}
 
 	ask("GET", "/api/health", "", 204, "")
-	for _, path := range []string{"/api/documents/1"} {
-		ask("GET", path, "", 401, "login_required")
-	}
-	ask("POST", "/api/login", `{"password":"`+password+`"}`, 204, "")
+	ask("GET", "/api/questions", "", 401, "account_needed")
 	// Each answer below comes from a different part of the program.
-	ask("POST", "/api/filings/lookup", `{"query":"ZZZZ"}`, 404, "unknown_ticker")
-	ask("GET", "/api/documents/1", "", 404, "That document isn't saved here.")
+	ask("GET", "/api/find?q=has+Demo+Motors+changed+leadership+recently", "", 200, "Dana Example")
+	ask("GET", "/api/documents/1", "", 200, "Demo Motors")
+	ask("GET", "/llms.txt", "", 200, "http://localhost:8080")
+	ask("GET", "/mcp", "", 405, "")
+	ask("POST", "/api/account", "", 201, "trace_")
+	ask("GET", "/api/find?q=DEMO+revenue", "", 200, "Revenues")
+	ask("GET", "/api/questions", "", 200, "DEMO revenue")
 
 	stop()
 	select {

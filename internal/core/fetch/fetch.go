@@ -102,7 +102,8 @@ func (c *Client) once(ctx context.Context, address string) (body []byte, kind st
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, "", !errors.Is(err, ErrBlocked) && !errors.Is(err, ErrRefused), fmt.Errorf("fetch: %w", err)
+		final := errors.Is(err, ErrBlocked) || errors.Is(err, ErrRefused) || errors.Is(err, ErrBudget)
+		return nil, "", !final, fmt.Errorf("fetch: %w", err)
 	}
 	defer res.Body.Close()
 
@@ -126,6 +127,11 @@ func (c *Client) once(ctx context.Context, address string) (body []byte, kind st
 	}
 	if int64(len(body)) > c.opt.MaxBytes {
 		return nil, "", false, ErrTooLarge
+	}
+	if b := budget(ctx); b != nil {
+		if err := b.Received(ctx, int64(len(body))); err != nil {
+			return nil, "", false, err
+		}
 	}
 	return body, res.Header.Get("Content-Type"), false, nil
 }
@@ -151,8 +157,14 @@ func (g *guard) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !allowed(req.URL, g.opt.Hosts) {
 		return nil, ErrBlocked
 	}
+	// Waiting comes first: during a pause nothing is sent, so nothing is spent.
 	if err := g.opt.Limit.Wait(req.Context()); err != nil {
 		return nil, err
+	}
+	if b := budget(req.Context()); b != nil {
+		if err := b.Spend(req.Context()); err != nil {
+			return nil, err
+		}
 	}
 	req = req.Clone(req.Context())
 	req.Header.Set("User-Agent", g.opt.UserAgent)

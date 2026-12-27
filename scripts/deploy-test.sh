@@ -7,8 +7,9 @@ cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME=trace-deploy-test
 export COMPOSE_FILE=compose.yaml:compose.live.yaml
 export POSTGRES_PASSWORD=test-only OWNER_DB_PASSWORD=test-only APP_DB_PASSWORD=test-only
-export SEC_CONTACT=test@example.invalid ADMIN_PASSWORD_HASH=unused
+export SEC_CONTACT=test@example.invalid
 export HTTP_PORT=0 # any free port
+export DOWNLOADS=off # this is the real server, and tests must not contact the SEC
 
 p=$COMPOSE_PROJECT_NAME
 work=$(mktemp -d)
@@ -48,7 +49,6 @@ variant "$p-web:2" "$p-web:1" 'LABEL version=2'
 variant "$p-app:no-start" "$p-app:1" 'ENV LISTEN_ADDR=nowhere'
 variant "$p-app:no-migrate" "$p-app:1" 'ENTRYPOINT ["/server", "not-a-command"]'
 variant "$p-web:no-page" "$p-web:1" 'RUN rm /srv/index.html'
-ADMIN_PASSWORD_HASH=$(echo "only for this test" | docker run --rm -i --network none "$p-app:1" hash-password)
 
 # A first version that fails has nothing to go back to, so the site stays off.
 deploy fails "$p-app:no-start" "$p-web:1"

@@ -4,7 +4,9 @@ set -eu
 cd "$(dirname "$0")/.."
 umask 077 # only you can read the files
 mkdir -p backups
-file="backups/trace-$(date -u +%Y%m%d-%H%M%S).dump"
+# Two backups in the same second must not share a file, so the first claims the name.
+until file="backups/trace-$(date -u +%Y%m%d-%H%M%S).dump"
+  [ ! -e "$file" ] && (set -C; : > "$file.partial") 2>/dev/null; do sleep 1; done
 trap 'rm -f "$file.partial"' EXIT
 
 # Logins are left out, so a stolen or old backup can't bring a session back.

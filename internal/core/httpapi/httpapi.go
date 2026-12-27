@@ -1,4 +1,4 @@
-// Package httpapi is the web API's shared front half: login, protection
+// Package httpapi is the web API's shared front half: who is asking, protection
 // against abuse, and JSON replies. Source packs add their own routes to it.
 package httpapi
 
@@ -10,23 +10,63 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
-	"github.com/johnruge/trace/internal/core/auth"
+	"github.com/johnruge/trace/internal/core/accounts"
 )
 
-const maxBody = 4 << 10
+// public is every address that works without an account. Anything else asks for
+// one, even if whoever adds it forgets to think about it. Each of these needs its
+// own limit on how often it can be used.
+var public = []string{
+	"GET /api/health",
+	"POST /api/login",
+	"GET /api/account",
+	"POST /api/account",
+	"GET /api/understand",
+	"GET /api/find",
+	"GET /api/documents/{id}",
+	"GET /api/documents/{id}/original",
+	"GET /openapi.json",
+	"GET /llms.txt",
+	"/mcp",
+}
+
+// overall is how many requests of any kind one address may make a minute. The
+// page reads the question while someone types, so this is generous; the costly
+// addresses have tighter limits of their own.
+const overall = 300
 
 type Config struct {
-	Auth *auth.Auth
+	Accounts *accounts.Accounts
 	// Origin is the site's own address, such as https://trace.example.
 	Origin *url.URL
 	Log    *slog.Logger
 	// Healthy reports whether the server can do useful work.
 	Healthy func(context.Context) error
-	// Packs add routes. Everything they add requires login.
-	Packs []func(*http.ServeMux)
+	// Packs add routes.
+	Packs []func(*Routes)
 }
+
+// Routes is where packs add their addresses.
+type Routes struct {
+	root, private *http.ServeMux
+	problems      []error
+}
+
+// Public adds an address that needs no account. It must be on the public list.
+func (r *Routes) Public(pattern string, h http.HandlerFunc) {
+	if !slices.Contains(public, pattern) {
+		r.problems = append(r.problems, fmt.Errorf("%q is not on the public list", pattern))
+		return
+	}
+	r.root.HandleFunc(pattern, h)
+}
+
+// Private adds an address that needs an account.
+func (r *Routes) Private(pattern string, h http.HandlerFunc) { r.private.HandleFunc(pattern, h) }
 
 type server struct {
 	Config
@@ -40,24 +80,19 @@ func New(cfg Config) (http.Handler, error) {
 		// Browsers accept the __Host- prefix only on a secure, host-only cookie.
 		s.cookie, s.secure = "__Host-trace_session", true
 	}
-
-	private := http.NewServeMux()
-	private.HandleFunc("GET /api/session", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
-	private.HandleFunc("POST /api/logout", s.logout)
-	for _, add := range cfg.Packs {
-		add(private)
-	}
-	private.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+	routes := &Routes{root: http.NewServeMux(), private: http.NewServeMux()}
+	routes.root.Handle("/", needAccount(routes.private))
+	routes.Private("/", func(w http.ResponseWriter, _ *http.Request) {
 		Error(w, http.StatusNotFound, "not_found", "There is nothing here.")
 	})
-
-	// Private is the default: only these two routes skip the login check.
-	root := http.NewServeMux()
-	root.HandleFunc("GET /api/health", s.health)
-	root.Handle("POST /api/login", newIPLimiter(5, time.Minute).wrap(http.HandlerFunc(s.login)))
-	root.Handle("/", s.requireLogin(private))
+	routes.Public("GET /api/health", s.health)
+	s.accountRoutes(routes)
+	for _, add := range cfg.Packs {
+		add(routes)
+	}
+	if err := errors.Join(routes.problems...); err != nil {
+		return nil, err
+	}
 
 	sameSite := http.NewCrossOriginProtection()
 	if err := sameSite.AddTrustedOrigin(cfg.Origin.Scheme + "://" + cfg.Origin.Host); err != nil {
@@ -67,11 +102,68 @@ func New(cfg Config) (http.Handler, error) {
 		Error(w, http.StatusForbidden, "cross_site", "This request came from another site.")
 	}))
 
-	var h http.Handler = root
+	h := s.identify(routes.root)
 	h = limitBody(h)
 	h = sameSite.Handler(h)
-	h = newIPLimiter(120, time.Minute).wrap(h)
+	h = NewLimiter(overall, time.Minute).wrap(h)
 	return s.logAndRecover(h), nil
+}
+
+// Visitor is who is asking.
+type Visitor struct {
+	// Key counts towards limits: the account, or else the address.
+	Key     string
+	Address string            // also counted for those with an account, who can make several
+	Account *accounts.Account // nil without one
+	// Passive means no person or agent chose to send this request: another website
+	// did, or a browser that is guessing what comes next.
+	Passive bool
+}
+
+type visitorKey struct{}
+
+func VisitorOf(r *http.Request) Visitor {
+	v, _ := r.Context().Value(visitorKey{}).(Visitor)
+	return v
+}
+
+// identify finds the visitor's account from a key sent by a program, or from the
+// browser's cookie. Having none is fine.
+func (s *server) identify(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		v := Visitor{Key: clientKey(r), Address: clientKey(r)}
+		site := r.Header.Get("Sec-Fetch-Site")
+		v.Passive = site == "cross-site" || site == "same-site" || strings.Contains(r.Header.Get("Sec-Purpose"), "prefetch")
+		var acc accounts.Account
+		err := accounts.ErrWrongKey
+		key, sentKey := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if sentKey {
+			acc, err = s.Accounts.ByKey(r.Context(), key)
+		} else if c, noCookie := r.Cookie(s.cookie); noCookie == nil && c.Value != "" {
+			acc, err = s.Accounts.BySession(r.Context(), c.Value)
+		}
+		switch {
+		case err == nil:
+			v.Key, v.Account = fmt.Sprintf("account %d", acc.ID), &acc
+		case !errors.Is(err, accounts.ErrWrongKey):
+			Internal(w, r, s.Log, err)
+			return
+		case sentKey: // better to say so than to quietly give lower limits
+			Error(w, http.StatusUnauthorized, "wrong_key", "No account has this key.")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), visitorKey{}, v)))
+	})
+}
+
+func needAccount(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if VisitorOf(r).Account == nil {
+			Error(w, http.StatusUnauthorized, "account_needed", "This needs an account.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *server) health(w http.ResponseWriter, r *http.Request) {
@@ -83,66 +175,14 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *server) login(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Password string `json:"password"`
-	}
-	if !Read(w, r, &in) {
-		return
-	}
-	token, err := s.Auth.Login(r.Context(), in.Password)
-	if errors.Is(err, auth.ErrWrongPassword) {
-		Error(w, http.StatusUnauthorized, "wrong_password", "That password isn't right.")
-		return
-	}
-	if err != nil {
-		Internal(w, r, s.Log, err)
-		return
-	}
-	s.setCookie(w, token, int(auth.SessionLife.Seconds()))
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *server) logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(s.cookie); err == nil {
-		if err := s.Auth.Logout(r.Context(), c.Value); err != nil {
-			Internal(w, r, s.Log, err)
-			return
-		}
-	}
-	s.setCookie(w, "", -1)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *server) setCookie(w http.ResponseWriter, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{
-		Name: s.cookie, Value: value, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteStrictMode,
-	})
-}
-
-func (s *server) requireLogin(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var token string
-		if c, err := r.Cookie(s.cookie); err == nil {
-			token = c.Value
-		}
-		ok, err := s.Auth.Valid(r.Context(), token)
-		if err != nil {
-			Internal(w, r, s.Log, err)
-			return
-		}
-		if !ok {
-			Error(w, http.StatusUnauthorized, "login_required", "Please log in.")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
+// limitBody keeps requests small. Agents' messages can be longer than the page's.
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		most := int64(4 << 10)
+		if r.URL.Path == "/mcp" {
+			most = 64 << 10
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, most)
 		next.ServeHTTP(w, r)
 	})
 }
@@ -168,7 +208,8 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// logAndRecover logs the outcome of each request, never its body or cookies.
+// logAndRecover logs the outcome of each request, never what was asked: not the
+// question in its address, its body or its cookies.
 func (s *server) logAndRecover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -187,6 +228,7 @@ func (s *server) logAndRecover(next http.Handler) http.Handler {
 		}()
 		sw.Header().Set("Cache-Control", "no-store")
 		sw.Header().Set("X-Content-Type-Options", "nosniff")
+		sw.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 		next.ServeHTTP(sw, r)
 	})
 }
@@ -217,7 +259,7 @@ func Error(w http.ResponseWriter, status int, code, message string) {
 func Internal(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	if r.Context().Err() != nil {
 		// The person pressed Stop, or the server is shutting down.
-		Error(w, http.StatusServiceUnavailable, "stopped", "Stopped.")
+		Error(w, http.StatusServiceUnavailable, "stopped", "Trace is restarting. Try again in a moment.")
 		return
 	}
 	log.Error("request failed", "path", r.URL.Path, "err", err)

@@ -1,30 +1,47 @@
 # Trace
 
-An open-source tool for finding things in SEC filings, for people and for AI
-agents. There is no AI inside it: rules find the filing, and you read the source.
+A free search tool for SEC filings, for people and for AI agents. Ask in plain
+words, and it points at the exact passage or figure in the exact filing.
 
-## What works today
+There is no AI inside it. Rules find the place; you read the source.
 
-Enter a stock ticker to see the company's 10 most recent 8-K, 10-Q and 10-K
-filings, including 8-K press releases, and read their text.
+    has Tesla changed leadership recently?
+    Apple 10-K supply chain risks
+    Nvidia revenue last quarter
 
-Being built next: plain questions, such as "has Tesla changed leadership
-recently?", that lead straight to the passage. See [the plan](docs/plan.md).
+[Everything you can ask](docs/asking.md)
 
 ## Run it
 
 You need Docker with Compose.
 
-1. `make setup` asks for your contact details (the SEC requires them) and a password.
+1. `make setup` asks for your contact details, which the SEC requires.
 2. `docker compose up --build`
 3. Open http://localhost:8080
 
+It starts by downloading the newest filings of the 25 largest companies, which takes
+some minutes. You can already ask; anything that isn't saved yet is fetched first.
+`KEEP_READY` in `.env` changes how many.
+
 To look around with invented data and no contact with the SEC, run this instead of
-step 2, then look up `DEMO`:
+step 2, then ask about `DEMO`:
 
     docker compose -f compose.yaml -f compose.demo.yaml up --build
 
+It uses the same address, so stop it (Ctrl+C) before starting the real one. It has
+its own database.
+
 Your data stays in a Docker volume. `docker compose down` keeps it.
+
+## Use it from an agent
+
+| Way in | Address |
+|---|---|
+| MCP, for Claude, ChatGPT and others | `/mcp` |
+| Web API | `/api/find?q=...`, described in `/openapi.json` |
+| Introduction for agents | `/llms.txt` |
+
+For Claude Code: `claude mcp add --transport http trace http://localhost:8080/mcp`
 
 ## Back it up
 
@@ -34,14 +51,24 @@ With Trace running:
     scripts/restore.sh backups/trace-<date>.dump   # replaces the database with it
 
 Restoring stops the site for a few seconds, keeps the replaced database under
-another name, and means logging in again. A backup doesn't include `.env`.
+another name, and means signing in again. A backup doesn't include `.env`.
 Backups stay on this computer, so copy them somewhere else too.
 
-## Change your password
+## Put it online
 
-    scripts/change-password.sh
+On the server, after `make setup`, add these lines to `.env`:
 
-It ends every login and leaves your data and other settings alone.
+    COMPOSE_FILE=compose.yaml:compose.live.yaml:compose.public.yaml
+    SITE_ADDRESS=trace.example
+    PUBLIC_ORIGIN=https://trace.example
+
+Build the version, with a new number each time, and put it live:
+
+    docker build --target server -t trace-server:1 .
+    docker build -f web/Dockerfile -t trace-web:1 .
+    scripts/deploy.sh trace-server:1 trace-web:1
+
+If the new version isn't healthy, the old one comes back. Only ports 80 and 443 are open.
 
 ## Work on it
 

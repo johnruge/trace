@@ -3,12 +3,24 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="light" />
+    <meta name="description" content="Ask about a U.S. public company and see the exact passage in its SEC filings. Rule-based, no AI, no account needed." />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>Trace</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- React replaces what is inside #root. Until then it is for anything that reads
+         the page without running it, such as an agent. -->
+    <div id="root">
+      <main class="fallback">
+        <h1>Trace</h1>
+        <p>Ask about a U.S. public company and see the exact passage in its SEC filings.</p>
+        <p>Agents: read <a href="/llms.txt">/llms.txt</a> or <a href="/openapi.json">/openapi.json</a>. Search with GET /api/find?q=your+question, or connect to /mcp.</p>
+      </main>
+    </div>
+    <noscript>
+      <p class="fallback">This page needs JavaScript. Without it, use <a href="/llms.txt">/llms.txt</a> and <a href="/openapi.json">/openapi.json</a>.</p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

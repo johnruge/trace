@@ -5,8 +5,9 @@ set -eu
 cd "$(dirname "$0")/.."
 export COMPOSE_PROJECT_NAME=trace-backup-test
 export COMPOSE_FILE=compose.yaml:compose.demo.yaml # an invented SEC
+export DOWNLOADS=off KEEP_READY=0 # only the rows added here
 export POSTGRES_PASSWORD=test-only OWNER_DB_PASSWORD=test-only APP_DB_PASSWORD=test-only
-export SEC_CONTACT=test@example.invalid ADMIN_PASSWORD_HASH=unused
+export SEC_CONTACT=test@example.invalid
 
 work=$(mktemp -d)
 made=
@@ -22,7 +23,6 @@ same() { [ "$2" = "$3" ] || fail "$1: expected '$3', got '$2'"; }
 documents="SELECT name, encode(content, 'hex'), encode(sha256, 'hex'), body_text FROM documents ORDER BY id"
 
 docker compose build --quiet server migrate
-ADMIN_PASSWORD_HASH=$(echo "only for this test" | docker compose run --rm -T --no-deps migrate hash-password)
 docker compose up -d --wait server
 
 sql trace_app "INSERT INTO companies VALUES (1, 'Before');

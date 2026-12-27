@@ -1,5 +1,7 @@
-# Try Trace with invented data, without contacting the SEC. Look up DEMO.
+# Try Trace with invented data, without contacting the SEC. Ask about DEMO.
 #   docker compose -f compose.yaml -f compose.demo.yaml up --build
+# Its own name gives it its own database, so invented filings never mix with real ones.
+name: trace-demo
 services:
   server:
     build: { target: demo }

@@ -36,14 +36,15 @@ type Reply struct {
 
 // Understood shows how the question was read, so a wrong reading is easy to see.
 type Understood struct {
-	Company    *sec.Company `json:"company"`
-	Topic      string       `json:"topic,omitempty"`
-	TopicLabel string       `json:"topicLabel,omitempty"`
-	Figure     string       `json:"figure,omitempty"`
-	Form       string       `json:"form,omitempty"`
-	Item       string       `json:"item,omitempty"`
-	Words      []string     `json:"words"`
-	Period     *ask.Period  `json:"period"`
+	Company     *sec.Company `json:"company"`
+	Topic       string       `json:"topic,omitempty"`
+	TopicLabel  string       `json:"topicLabel,omitempty"`
+	Figure      string       `json:"figure,omitempty"`
+	FigureLabel string       `json:"figureLabel,omitempty"`
+	Form        string       `json:"form,omitempty"`
+	Item        string       `json:"item,omitempty"`
+	Words       []string     `json:"words"`
+	Period      *ask.Period  `json:"period"`
 }
 
 // Result is a passage, a figure or a filing; kind says which.

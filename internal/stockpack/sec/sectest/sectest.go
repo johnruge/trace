@@ -3,16 +3,14 @@
 package sectest
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
-)
-
-const (
-	EarningsAccession = "0000000001-26-000003"
-	filings           = 14
+	"time"
 )
 
 // SEC answers requests in memory. Set the fields before use.
@@ -20,15 +18,21 @@ type SEC struct {
 	// Before, if set, runs ahead of each request. A non-zero status is returned
 	// instead of the normal page.
 	Before func(*http.Request) (status int)
+	// Today is when the invented company's newest filings are from. Tests leave it
+	// empty for a fixed day.
+	Today time.Time
 
 	mu   sync.Mutex
 	urls []string
 }
 
+// Day is the fixed day: a Sunday, two days after the newest filing.
+var Day = time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+
 func (s *SEC) Requests() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]string(nil), s.urls...)
+	return slices.Clone(s.urls)
 }
 
 func (s *SEC) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -43,21 +47,31 @@ func (s *SEC) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err := r.Context().Err(); err != nil {
 		return nil, err
 	}
-	const folder = "/Archives/edgar/data/1/"
-	switch p := r.URL.Path; {
-	case p == "/files/company_tickers.json":
+	filings := s.Filings()
+	switch p := r.URL.Path; p {
+	case "/files/company_tickers.json":
 		return page(r, 200, "application/json",
 			`{"0":{"cik_str":1,"ticker":"DEMO","title":"Demo Motors, Inc."},"1":{"cik_str":2,"ticker":"NEW-B","title":"New Listing Co"}}`), nil
-	case p == "/submissions/CIK0000000001.json":
-		return page(r, 200, "application/json", submissions()), nil
-	case p == "/submissions/CIK0000000002.json":
-		return page(r, 200, "application/json", `{"filings":{"recent":{"accessionNumber":[],"filingDate":[],"acceptanceDateTime":[],"form":[],"items":[],"primaryDocument":[]}}}`), nil
-	case strings.HasPrefix(p, folder) && strings.HasSuffix(p, "-index.html"):
-		return page(r, 200, "text/html", index(p)), nil
-	case strings.HasPrefix(p, folder) && strings.HasSuffix(p, "/main.htm"):
-		return page(r, 200, "text/html", mainDoc), nil
-	case strings.HasPrefix(p, folder) && strings.HasSuffix(p, "/ex99-1.htm"):
-		return page(r, 200, "text/html", pressRelease), nil
+	case "/submissions/CIK0000000001.json":
+		return page(r, 200, "application/json", list(filings)), nil
+	case "/submissions/CIK0000000002.json":
+		return page(r, 200, "application/json", list(nil)), nil
+	case "/api/xbrl/companyfacts/CIK0000000001.json":
+		return page(r, 200, "application/json", facts(filings)), nil
+	default:
+		for _, f := range filings {
+			folder := "/Archives/edgar/data/1/" + strings.ReplaceAll(f.Accession, "-", "") + "/"
+			name, ok := strings.CutPrefix(p, folder)
+			switch {
+			case !ok || f.main == "":
+			case name == f.Accession+"-index.html":
+				return page(r, 200, "text/html", index(f)), nil
+			case name == "main.htm":
+				return page(r, 200, "text/html", wrap(f.main)), nil
+			case name == "ex99-1.htm" && f.release != "":
+				return page(r, 200, "text/html", wrap(f.release)), nil
+			}
+		}
 	}
 	return page(r, 404, "text/html", "not found"), nil
 }
@@ -67,48 +81,129 @@ func page(r *http.Request, status int, kind, body string) *http.Response {
 		Body: io.NopCloser(strings.NewReader(body))}
 }
 
-func accession(i int) string {
-	if i == 0 {
-		return EarningsAccession
-	}
-	return fmt.Sprintf("0000000001-26-%06d", 100-i)
+type Filing struct {
+	Accession, Form, Filed, Report, Items string
+
+	main, release string // the documents' HTML
+	quarter       int    // how many quarters ago, for 10-Q and 10-K
+	end           time.Time
 }
 
-func day(i int) string { return fmt.Sprintf("2026-%02d-%02d", 12-i/3, 28-i%3) }
-
-// submissions mixes in forms Trace ignores (4 and SC 13G).
-func submissions() string {
-	var acc, date, at, form, items, doc []string
-	kinds := []string{"8-K", "4", "10-Q", "8-K", "SC 13G", "10-K", "8-K/A"}
-	for i := range filings * 2 {
-		k := kinds[i%len(kinds)]
-		acc = append(acc, `"`+accession(i)+`"`)
-		d := day(i)
-		date = append(date, `"`+d+`"`)
-		// Like the real list at times: New York time wrongly marked as UTC.
-		at = append(at, `"`+d+`T16:05:12.000Z"`)
-		form = append(form, `"`+k+`"`)
-		it := ""
-		if strings.HasPrefix(k, "8-K") {
-			it = "2.02,9.01"
-		}
-		items = append(items, `"`+it+`"`)
-		doc = append(doc, `"main.htm"`)
+func (s *SEC) today() time.Time {
+	if s.Today.IsZero() {
+		return Day
 	}
-	j := func(s []string) string { return "[" + strings.Join(s, ",") + "]" }
-	return fmt.Sprintf(`{"filings":{"recent":{"accessionNumber":%s,"filingDate":%s,"acceptanceDateTime":%s,"form":%s,"items":%s,"primaryDocument":%s}}}`,
-		j(acc), j(date), j(at), j(form), j(items), j(doc))
+	return s.Today
 }
 
-// index is the page of the filing whose number is in path.
-func index(path string) string {
-	date := day(0)
-	for i := range filings * 2 {
-		if strings.HasSuffix(path, "/"+accession(i)+"-index.html") {
-			date = day(i)
+// Filings are the invented company's, newest first. It mixes in forms Trace
+// ignores (4 and SC 13G).
+func (s *SEC) Filings() []Filing {
+	today := s.today()
+	ago := func(days int) string { return today.AddDate(0, 0, -days).Format(time.DateOnly) }
+	out := []Filing{
+		{Form: "4", Filed: ago(3), Report: ago(3)},
+		{Form: "8-K", Filed: ago(2), Report: ago(4), Items: "7.01,9.01", main: recall, release: release},
+		{Form: "8-K", Filed: ago(40), Report: ago(42), Items: "5.02,9.01", main: cfoLeaves, release: release},
+		{Form: "8-K", Filed: ago(75), Report: ago(77), Items: "5.02", main: award},
+		{Form: "SC 13G", Filed: ago(80), Report: ago(80)},
+		{Form: "8-K", Filed: ago(130), Report: ago(131), Items: "1.05", main: breach},
+		{Form: "8-K/A", Filed: ago(290), Report: ago(300), Items: "5.02", main: oldCEO},
+	}
+	// Reports for the last eight quarters that would be out by today.
+	month := time.Month((int(today.Month())-1)/3*3 + 1)
+	end := time.Date(today.Year(), month, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
+	for n := 0; n < 8; end = time.Date(end.Year(), end.Month()-2, 0, 0, 0, 0, 0, time.UTC) {
+		wait := 35
+		form, main := "10-Q", quarterly
+		if end.Month() == time.December {
+			wait, form, main = 50, "10-K", annual
+		}
+		filed := end.AddDate(0, 0, wait)
+		if filed.After(today) {
+			continue
+		}
+		day := end.Format(time.DateOnly)
+		out = append(out,
+			Filing{Form: form, Filed: filed.Format(time.DateOnly), Report: day, main: strings.ReplaceAll(main, "PERIOD", end.Format("January 2, 2006")), quarter: n, end: end},
+			Filing{Form: "8-K", Filed: end.AddDate(0, 0, 25).Format(time.DateOnly), Report: end.AddDate(0, 0, 25).Format(time.DateOnly), Items: "2.02,9.01", main: results, release: release})
+		n++
+	}
+	slices.SortStableFunc(out, func(a, b Filing) int { return strings.Compare(b.Filed, a.Filed) })
+	for i := range out {
+		out[i].Accession = fmt.Sprintf("0000000001-26-%06d", 100-i)
+	}
+	return out
+}
+
+func list(filings []Filing) string {
+	columns := map[string][]string{"accessionNumber": {}, "filingDate": {}, "reportDate": {}, "acceptanceDateTime": {}, "form": {}, "items": {}, "primaryDocument": {}}
+	for _, f := range filings {
+		for name, v := range map[string]string{"accessionNumber": f.Accession, "filingDate": f.Filed, "reportDate": f.Report,
+			// Like the real list at times: New York time wrongly marked as UTC.
+			"acceptanceDateTime": f.Filed + "T16:05:12.000Z", "form": f.Form, "items": f.Items, "primaryDocument": "main.htm"} {
+			columns[name] = append(columns[name], v)
 		}
 	}
-	return fmt.Sprintf(indexPage, date, date)
+	return encode(map[string]any{"filings": map[string]any{"recent": columns}})
+}
+
+// Revenue is the invented company's revenue in dollars, for a quarter this many
+// quarters before its newest report.
+func Revenue(quartersAgo int) int64 { return 4_100_000_000 - int64(quartersAgo)*150_000_000 }
+
+// facts has each quarter alone in a 10-Q, and only the whole year in a 10-K, as
+// real companies report.
+func facts(filings []Filing) string {
+	revenue, cash := []map[string]any{}, []map[string]any{}
+	for _, f := range filings {
+		if f.end.IsZero() {
+			continue
+		}
+		fy, fp := f.end.Year(), fmt.Sprintf("Q%d", int(f.end.Month())/3)
+		start, value := time.Date(fy, f.end.Month()-2, 1, 0, 0, 0, 0, time.UTC), Revenue(f.quarter)
+		row := func(start time.Time, value int64) map[string]any {
+			return map[string]any{"start": start.Format(time.DateOnly), "end": f.Report, "val": value, "accn": f.Accession, "fy": fy, "fp": fp, "form": f.Form, "filed": f.Filed}
+		}
+		january := time.Date(fy, 1, 1, 0, 0, 0, 0, time.UTC)
+		var year int64
+		for i := range int(f.end.Month()) / 3 {
+			year += Revenue(f.quarter + i)
+		}
+		if f.Form == "10-K" {
+			fp = "FY"
+		} else {
+			revenue = append(revenue, row(start, value))
+		}
+		if f.Form == "10-K" || start != january {
+			revenue = append(revenue, row(january, year))
+		}
+		cash = append(cash, map[string]any{"end": f.Report, "val": 9_000_000_000 + value, "accn": f.Accession, "fy": fy, "fp": fp, "form": f.Form, "filed": f.Filed})
+	}
+	unit := func(label string, rows []map[string]any) map[string]any {
+		return map[string]any{"label": label, "units": map[string]any{"USD": rows}}
+	}
+	return encode(map[string]any{"cik": 1, "entityName": "Demo Motors, Inc.", "facts": map[string]any{"us-gaap": map[string]any{
+		"Revenues":                              unit("Revenues", revenue),
+		"NetIncomeLoss":                         unit("Net Income (Loss)", revenue), // invented: the same numbers will do
+		"CashAndCashEquivalentsAtCarryingValue": unit("Cash and Cash Equivalents", cash),
+	}}})
+}
+
+func encode(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+func index(f Filing) string {
+	p := fmt.Sprintf(indexPage, f.Filed, f.Filed)
+	if f.release == "" {
+		p = strings.Replace(p, "EX-99.1", "EX-10.1", 1)
+	}
+	return p
 }
 
 const indexPage = `<html><body><div class="formGrouping">
@@ -121,11 +216,3 @@ const indexPage = `<html><body><div class="formGrouping">
 <tr><td>3</td><td>LOGO</td><td><a href="/Archives/edgar/data/1/x/logo.jpg">logo.jpg</a></td><td>GRAPHIC</td><td>100</td></tr>
 <tr><td>4</td><td>SLIDES</td><td><a href="/Archives/edgar/data/1/x/slides.pdf">slides.pdf</a></td><td>EX-99.2</td><td>100</td></tr>
 </table></body></html>`
-
-const mainDoc = `<html><head><title>x</title></head><body><div style="display:none"><ix:header>hidden tag</ix:header></div>
-<p>Item 2.02 Results of Operations</p><p>On December 28, Demo Motors
-issued a press&nbsp;release.</p><script>alert("never shown")</script></body></html>`
-
-const pressRelease = `<html><body><p>Demo Motors lowers its full-year forecast</p>
-<table><tr><td><p>Revenue</p></td><td>$</td><td>4.1 billion</td></tr><tr><td>Deliveries</td><td></td><td>81,000</td></tr></table>
-<p>&#8220;Demand was weaker than we planned for,&#8221; said the chief executive.</p></body></html>`

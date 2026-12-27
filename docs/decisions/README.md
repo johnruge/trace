@@ -3,14 +3,15 @@
 Each entry says what we chose, why, what it costs, and when to reconsider.
 
 ## 1. One Go program
-Serving pages and downloading filings happen in the same program. It is simpler
-to run and debug. The cost: a long lookup is tied to the open page, so closing it
-stops the work; what was finished stays saved.
+Answering questions and downloading filings happen in the same program. It is
+simpler to run and debug. A download belongs to the server, not to the page that
+asked, so closing the page doesn't stop it and others can wait for the same one.
+The cost: a restart forgets what was in line, and the next question starts it again.
 
 ## 2. The SEC rate limit lives in Postgres
 Everything that contacts the SEC shares one limit that leaves 220 ms between
 requests. At 200 ms, six could land within one second. The SEC counts all your
-machines together, so the site and a separate worker must take turns. The cost:
+machines together, so every program that uses the database takes turns. The cost:
 one small database write before each request, and no downloads while the
 database is down.
 
@@ -18,7 +19,7 @@ database is down.
 After a 403 or 429, Trace stops contacting the SEC for at least 10 minutes.
 Repeated knocking is how an address gets banned. The pause is saved with the
 rate limit, so restarting doesn't end it early. The cost: one odd refusal
-blocks lookups for a while.
+blocks new downloads for a while.
 
 ## 4. Postgres, with two limited roles
 `trace_owner` changes tables; `trace_app` runs the site. The app can add
@@ -36,8 +37,9 @@ extra bookkeeping. The cost is one small query per request. Only a hash of the
 cookie is stored.
 
 ## 7. React with Vite, not Next.js
-Go is already the server. A private page gains little from server rendering, and
-plain files are simple for Caddy to serve.
+Go is already the server, and plain files are simple for Caddy to serve. The cost:
+a program that only downloads the page sees almost nothing, so agents get their own
+ways in (decision 17).
 
 ## 8. Quotes are checked against extracted text
 Filings are messy HTML. We save the original for proof and a cleaned copy for
@@ -73,3 +75,39 @@ its own model; it is in the history up to commit 26cfb84.
 Matching tickers and names from the SEC's list is free and instant, and a mistake
 would lead to the wrong filings. When it finds none or several, Trace asks. The
 cost: nicknames that the list doesn't have, such as "Big Blue", aren't understood.
+
+## 13. Searching needs no account
+The filings are public, and a login would keep out the people and agents this is
+for. The costs are abuse and load, so everything public is on one short list in
+`internal/core/httpapi`, and each has a limit: on requests for each visitor, and on
+downloads for each visitor and for the whole site. Another website can't make its
+visitors use up these downloads: such requests are answered from saved filings only.
+
+## 14. An account is one private key
+It raises the limits and keeps the questions someone asked. No name, email or
+password is stored, so there is almost nothing to leak, and the same key works for
+agents. Only the question is saved, for 30 days unless pinned, because asking again
+gives the results. The cost: a lost key can't be recovered.
+
+## 15. The largest companies are ready ahead of time
+Downloading is the slow part, so the newest filings of the largest companies are
+saved before anyone asks, and checked for new ones every hour. Visitors' downloads
+always go first. The cost: disk space, and an answer can miss a filing from the last
+hour. Every answer says when the SEC's list was last checked.
+
+## 16. Lists may be replaced; filings may not
+The SEC's lists of companies, filings and figures change all the time, so Trace keeps
+only the newest copy, cut down to what it uses. Filings are evidence and are never
+changed. A figure therefore always links to the filing it came from.
+
+## 17. Agents get the same answers as the page
+The web API, the MCP address and the page call the same function, so they can't
+disagree. MCP is written by hand, about one file, because the part Trace needs is
+small. It supports the newest version and the two before it. The cost: when the
+standard changes, we have to follow.
+
+## 18. The filing itself is shown, in a locked frame
+People need to see tables as the company laid them out. The saved file is cleaned
+of scripts, images and links, and then shown in a frame where the browser allows
+nothing to run or load. The cost: logos are missing. The plain text is one click
+away, and is what positions are counted in.
