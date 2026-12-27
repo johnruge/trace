@@ -48,6 +48,7 @@ takes it. The code is in `internal/core/runs`.
 |---|---|
 | `internal/core` | Login, web API basics, safe fetching. Knows nothing about stocks. |
 | `internal/core/quote` | Checks that a quote is really in a saved text. Not used by the site until phase 4's agent loop. |
+| `internal/core/claims` | Decides which claims may be shown: checks the quotes, asks a model whether they support the claim, and allows one fix. Also waits for the agent loop. |
 | `internal/stockpack` | SEC client, saved filings and their API routes |
 | `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used by the site until there are prices. |
 | `internal/store`, `migrations` | Database connection and tables |
@@ -80,7 +81,9 @@ capitals must match exactly; only spacing and the style of quote marks and
 hyphens may differ. A quote can't start or end partway through a word or number.
 
 A separate model call answers the second and can be wrong, so the page always
-lets you open the source.
+lets you open the source. It sees some text on each side of the quote, because a
+"not" just before it changes the meaning. The steps around that call are built;
+the model itself isn't chosen yet.
 
 ## From change to live site
 
