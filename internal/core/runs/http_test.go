@@ -79,32 +79,52 @@ func TestProgressShowsFinishedSteps(t *testing.T) {
 	}
 }
 
-func TestStopInterruptsAStep(t *testing.T) {
+func TestLosingTheRunInterruptsAStep(t *testing.T) {
 	t.Parallel()
-	db := storetest.New(t)
-	id := add(t, db)
-	w := worker(db, func(ctx context.Context, r *Run) error {
-		if _, err := Step(ctx, r, "first", value(1)); err != nil {
-			return err
-		}
-		_, err := Step(ctx, r, "slow", func(ctx context.Context) (int, error) {
-			call(t, db, "POST", fmt.Sprintf("/api/runs/%d/stop", id), http.StatusNoContent)
-			select {
-			case <-ctx.Done():
-				return 0, ctx.Err()
-			case <-time.After(20 * time.Second):
-				t.Error("the step carried on after the stop")
-				return 2, nil
+	for name, c := range map[string]struct {
+		lose   func(*testing.T, *Worker, int64)
+		status string
+		tries  int
+	}{
+		"stopped": {func(t *testing.T, w *Worker, id int64) {
+			call(t, w.DB, "POST", fmt.Sprintf("/api/runs/%d/stop", id), http.StatusNoContent)
+		}, "stopped", 1},
+		"taken over": {func(t *testing.T, w *Worker, _ int64) {
+			expire(t, w.DB)
+			if r, err := w.take(t.Context()); err != nil || r == nil {
+				t.Errorf("second worker: %v, %v", r, err)
+			}
+		}, "running", 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			db := storetest.New(t)
+			id := add(t, db)
+			w := worker(db, nil)
+			w.Do = func(ctx context.Context, r *Run) error {
+				if _, err := Step(ctx, r, "first", value(1)); err != nil {
+					return err
+				}
+				_, err := Step(ctx, r, "slow", func(ctx context.Context) (int, error) {
+					c.lose(t, w, id)
+					select {
+					case <-ctx.Done():
+						return 0, ctx.Err()
+					case <-time.After(20 * time.Second):
+						t.Error("the step carried on")
+						return 2, nil
+					}
+				})
+				return err
+			}
+			next(t, w, true)
+			check(t, db, id, c.status, c.tries)
+			next(t, w, false) // a stopped run isn't taken again
+			var steps string
+			if err := db.QueryRow(t.Context(), `SELECT string_agg(name, ' ') FROM run_steps`).Scan(&steps); err != nil || steps != "first" {
+				t.Errorf("saved steps: %q, %v; want only the first", steps, err)
 			}
 		})
-		return err
-	})
-	next(t, w, true)
-	check(t, db, id, "stopped", 1)
-	next(t, w, false) // it isn't taken again
-	var steps string
-	if err := db.QueryRow(t.Context(), `SELECT string_agg(name, ' ') FROM run_steps`).Scan(&steps); err != nil || steps != "first" {
-		t.Errorf("saved steps: %q, %v; want only the first", steps, err)
 	}
 }
 
