@@ -1,25 +1,20 @@
 // Command server runs Trace. With no arguments it serves the site.
 //
-//	server migrate        update the database, as the trace_owner role
-//	server hash-password  read a password from standard input, print its hash
-//	server healthcheck    ask the running server whether it is well
+//	server migrate      update the database, as the trace_owner role
+//	server healthcheck  ask the running server whether it is well
 package main
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/johnruge/trace/internal/app"
-	"github.com/johnruge/trace/internal/core/auth"
 	"github.com/johnruge/trace/internal/store"
 )
 
@@ -44,17 +39,6 @@ func run(ctx context.Context, log *slog.Logger, args []string) error {
 	switch args[0] {
 	case "migrate":
 		return store.Migrate(ctx, os.Getenv("MIGRATE_DATABASE_URL"))
-	case "hash-password":
-		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-		if err != nil && line == "" {
-			return errors.New("no password was given")
-		}
-		hash, err := auth.HashPassword(strings.TrimRight(line, "\r\n"))
-		if err != nil {
-			return err
-		}
-		fmt.Println(hash)
-		return nil
 	case "healthcheck":
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()

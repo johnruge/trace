@@ -10,7 +10,6 @@ import (
 	"math"
 	"time"
 
-	"github.com/johnruge/trace/internal/stockpack/filings"
 	"github.com/johnruge/trace/internal/stockpack/sec"
 )
 
@@ -26,17 +25,26 @@ type Day struct {
 	Close float64
 }
 
+// Filing is what the timing rules need to know about one.
+type Filing struct {
+	Accession  string     `json:"accession"`
+	Form       string     `json:"form"`
+	FilingDate string     `json:"filingDate"`
+	AcceptedAt *time.Time `json:"acceptedAt"` // null if unknown
+	Items      []string   `json:"items"`
+}
+
 type Move struct {
 	From, To Day
 	Percent  float64 // from one close to the next: -5 means it fell 5%
 	InTime   []Candidate
 	// Unknown holds filings from around that day with no accepted time, so
 	// nobody can say whether they were in time.
-	Unknown []filings.FilingInfo
+	Unknown []Filing
 }
 
 type Candidate struct {
-	Filing filings.FilingInfo
+	Filing Filing
 	// BeforeOpen is false if the filing came out during trading. It then can't
 	// explain what the price did earlier that day.
 	BeforeOpen bool
@@ -45,7 +53,7 @@ type Candidate struct {
 // Explain measures the move on date and picks the filings that came out after
 // the previous close and before that day's close. Days must be in order, oldest
 // first, with none missing: they also tell us when the market was closed.
-func Explain(days []Day, date string, all []filings.FilingInfo) (Move, error) {
+func Explain(days []Day, date string, all []Filing) (Move, error) {
 	at := -1
 	for i, d := range days {
 		if _, err := time.Parse(time.DateOnly, d.Date); err != nil {

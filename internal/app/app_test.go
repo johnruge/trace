@@ -14,14 +14,14 @@ func TestParseOrigin(t *testing.T) {
 }
 
 func TestMissingSettingsAreAllReported(t *testing.T) {
-	for _, k := range []string{"DATABASE_URL", "ADMIN_PASSWORD_HASH", "SEC_CONTACT", "PUBLIC_ORIGIN"} {
+	for _, k := range []string{"DATABASE_URL", "SEC_CONTACT", "PUBLIC_ORIGIN"} {
 		t.Setenv(k, "")
 	}
 	_, err := FromEnv()
 	if err == nil {
 		t.Fatal("want an error")
 	}
-	if n := len(err.(interface{ Unwrap() []error }).Unwrap()); n != 4 {
-		t.Errorf("reported %d problems, want 4: %v", n, err)
+	if n := len(err.(interface{ Unwrap() []error }).Unwrap()); n != 3 {
+		t.Errorf("reported %d problems, want 3: %v", n, err)
 	}
 }

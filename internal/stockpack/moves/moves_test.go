@@ -5,8 +5,6 @@ import (
 	"math"
 	"testing"
 	"time"
-
-	"github.com/johnruge/trace/internal/stockpack/filings"
 )
 
 // Invented prices around weekends, holidays and short days.
@@ -18,13 +16,13 @@ var prices = []Day{
 	{"2028-07-03", 100}, {"2028-07-05", 100},
 }
 
-func accepted(t *testing.T, utc string) filings.FilingInfo {
+func accepted(t *testing.T, utc string) Filing {
 	t.Helper()
 	at, err := time.Parse(time.RFC3339, utc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return filings.FilingInfo{AcceptedAt: &at}
+	return Filing{AcceptedAt: &at}
 }
 
 func TestFilingIsMatchedToTheDayItCouldMove(t *testing.T) {
@@ -45,7 +43,7 @@ func TestFilingIsMatchedToTheDayItCouldMove(t *testing.T) {
 	} {
 		f := accepted(t, c.utc)
 		for _, d := range prices[1:] {
-			m, err := Explain(prices, d.Date, []filings.FilingInfo{f})
+			m, err := Explain(prices, d.Date, []Filing{f})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,9 +72,9 @@ func TestMoveIsMeasuredCloseToClose(t *testing.T) {
 }
 
 func TestFilingWithoutATimeIsNeverCalledInTime(t *testing.T) {
-	var all []filings.FilingInfo
+	var all []Filing
 	for _, d := range []string{"2026-07-01", "2026-07-02", "2026-07-06", "2026-07-07"} {
-		all = append(all, filings.FilingInfo{FilingDate: d})
+		all = append(all, Filing{FilingDate: d})
 	}
 	m, err := Explain(prices, "2026-07-06", all)
 	if err != nil {

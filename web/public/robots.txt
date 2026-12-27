@@ -1,0 +1,9 @@
+# Agents may read everything here. Search engines are kept out of the search
+# itself, which has endless addresses and may download filings.
+User-agent: Googlebot
+User-agent: Bingbot
+Disallow: /api/
+Disallow: /*?q=
+
+User-agent: *
+Allow: /

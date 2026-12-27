@@ -1,243 +1,177 @@
-// Package filings saves SEC filings and serves them to the chat page.
+// Package filings is Trace's library: it saves what it downloads from the SEC, and
+// answers from what is saved.
 package filings
 
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
+	"math"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/johnruge/trace/internal/core/fetch"
+	"github.com/johnruge/trace/internal/stockpack/figures"
 	"github.com/johnruge/trace/internal/stockpack/sec"
 )
 
-const (
-	perLookup = 10
-	parallel  = 3 // keeps the rate limit busy while large files download
-)
+var ErrNotFound = errors.New("no such document")
 
-var errNotFound = errors.New("no such document")
-
-type Service struct {
-	DB  *pgxpool.Pool
-	SEC *sec.Client
-	Log *slog.Logger
+type Library struct {
+	DB     *pgxpool.Pool
+	SEC    *sec.Client
+	Log    *slog.Logger
+	limits Limits
+	work   jobs
+	names  companyIndex
 }
 
-type DocumentInfo struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
-	Type string `json:"type"`
+// New makes a library whose downloads stop when ctx ends. They must outlive the
+// request that asked for them, because others may be waiting for the same one.
+func New(ctx context.Context, db *pgxpool.Pool, client *sec.Client, log *slog.Logger, limits Limits) *Library {
+	return &Library{DB: db, SEC: client, Log: log, limits: limits, work: newJobs(ctx)}
 }
 
-type FilingInfo struct {
-	Accession  string         `json:"accession"`
-	Form       string         `json:"form"`
-	FilingDate string         `json:"filingDate"`
-	AcceptedAt *time.Time     `json:"acceptedAt"` // null if saved before Trace recorded it
-	Items      []string       `json:"items"`
-	SourceURL  string         `json:"sourceUrl"`
-	Documents  []DocumentInfo `json:"documents"`
-}
-
-type Failure struct {
-	Form       string `json:"form"`
-	FilingDate string `json:"filingDate"`
-	SourceURL  string `json:"sourceUrl"`
-	Reason     string `json:"reason"`
-}
-
-type Result struct {
-	Company  sec.Company  `json:"company"`
-	Filings  []FilingInfo `json:"filings"`
-	NewCount int          `json:"newCount"`
-	Failed   []Failure    `json:"failed"`
-	// NotChecked says why newer filings couldn't be looked for. Usually empty.
-	NotChecked string `json:"notChecked,omitempty"`
-}
-
-// Lookup downloads any of the company's recent filings we don't have, then
-// returns the saved ones. Each filing is saved whole or not at all, so stopping
-// halfway is safe and asking again carries on from there.
-//
-// If the SEC can't be reached, it returns the saved filings and says so.
-func (s *Service) Lookup(ctx context.Context, ticker string) (Result, error) {
-	co, down, err := s.company(ctx, ticker)
+// saved reads one of the SEC's lists as it was last saved. ok is false if it
+// never was.
+func (l *Library) saved(ctx context.Context, name string) (body []byte, checked time.Time, ok bool, err error) {
+	err = l.DB.QueryRow(ctx, `SELECT body, checked_at FROM sec_lists WHERE name = $1`, name).Scan(&body, &checked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, time.Time{}, false, nil
+	}
 	if err != nil {
-		return Result{}, err
+		return nil, time.Time{}, false, fmt.Errorf("load %s: %w", name, err)
 	}
-	var recent []sec.Filing
-	if down == nil {
-		recent, down = s.SEC.Recent(ctx, co.CIK, perLookup)
-	}
-	if err := ctx.Err(); err != nil {
-		return Result{}, err
-	}
-	if down != nil {
-		return s.savedOnly(ctx, co, down)
-	}
-	ids := make([]string, len(recent))
-	for i, f := range recent {
-		ids[i] = f.Accession
-	}
-	saved, err := s.load(ctx, ids)
-	if err != nil {
-		return Result{}, err
-	}
-
-	res := Result{Company: co, Filings: []FilingInfo{}, Failed: []Failure{}}
-	errs := make([]error, len(recent))
-	slots := make(chan struct{}, parallel)
-	var wg sync.WaitGroup
-	for i, f := range recent {
-		if _, ok := saved[f.Accession]; ok {
-			continue
-		}
-		res.NewCount++
-		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			errs[i] = s.download(ctx, co, f)
-		})
-	}
-	wg.Wait()
-	if err := ctx.Err(); err != nil {
-		return Result{}, err
-	}
-
-	if res.NewCount > 0 {
-		if saved, err = s.load(ctx, ids); err != nil {
-			return Result{}, err
-		}
-	}
-	if err := s.remember(ctx, co); err != nil {
-		return Result{}, err
-	}
-	for i, f := range recent {
-		if info, ok := saved[f.Accession]; ok {
-			res.Filings = append(res.Filings, info)
-			continue
-		}
-		res.NewCount--
-		s.Log.Warn("filing not saved", "accession", f.Accession, "err", errs[i])
-		res.Failed = append(res.Failed, Failure{f.Form, f.FilingDate, f.IndexURL(), reason(errs[i])})
-	}
-	return res, nil
+	return body, checked, true, nil
 }
 
-// company finds a company in the SEC's list or, when the list can't be reached,
-// among those looked up before. Then down says what went wrong with the SEC.
-func (s *Service) company(ctx context.Context, ticker string) (co sec.Company, down, err error) {
-	co, err = s.SEC.Company(ctx, ticker)
-	if err == nil || errors.Is(err, sec.ErrUnknownTicker) || ctx.Err() != nil {
-		return co, nil, err
-	}
-	co.Ticker = ticker
-	dbErr := s.DB.QueryRow(ctx, `SELECT cik, name FROM companies WHERE $1 = ANY (tickers)`, ticker).Scan(&co.CIK, &co.Name)
-	if errors.Is(dbErr, pgx.ErrNoRows) {
-		return co, nil, err
-	}
-	if dbErr != nil {
-		return co, nil, fmt.Errorf("find saved company: %w", dbErr)
-	}
-	return co, err, nil
-}
-
-// savedOnly is the answer when the SEC can't be reached. With nothing saved, that
-// is just an error.
-func (s *Service) savedOnly(ctx context.Context, co sec.Company, down error) (Result, error) {
-	ids, err := s.newest(ctx, co.CIK, perLookup)
+func (l *Library) save(ctx context.Context, name string, body []byte) error {
+	_, err := l.DB.Exec(ctx, `INSERT INTO sec_lists (name, body) VALUES ($1, $2)
+		ON CONFLICT (name) DO UPDATE SET body = excluded.body, checked_at = now()`, name, body)
 	if err != nil {
-		return Result{}, err
-	}
-	if len(ids) == 0 {
-		return Result{}, down
-	}
-	s.Log.Warn("showing saved filings only", "cik", co.CIK, "err", down)
-	saved, err := s.load(ctx, ids)
-	if err != nil {
-		return Result{}, err
-	}
-	res := Result{Company: co, Failed: []Failure{}, NotChecked: "The SEC couldn't be reached."}
-	if errors.Is(down, fetch.ErrRefused) {
-		res.NotChecked = reason(down)
-	}
-	for _, id := range ids {
-		res.Filings = append(res.Filings, saved[id])
-	}
-	return res, nil
-}
-
-// newest lists a company's saved filings, newest first.
-func (s *Service) newest(ctx context.Context, cik int64, limit int) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `SELECT accession FROM filings WHERE cik = $1
-		ORDER BY filing_date DESC, accession DESC LIMIT $2`, cik, limit)
-	if err != nil {
-		return nil, fmt.Errorf("list filings: %w", err)
-	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return nil, fmt.Errorf("list filings: %w", err)
-	}
-	return ids, nil
-}
-
-// remember saves which company uses a ticker. A ticker can move to another
-// company, so it is taken away from any other.
-func (s *Service) remember(ctx context.Context, co sec.Company) error {
-	_, err := s.DB.Exec(ctx, `UPDATE companies
-		SET tickers = CASE WHEN cik = $1 THEN array_append(tickers, $2) ELSE array_remove(tickers, $2) END
-		WHERE (cik = $1) <> ($2 = ANY (tickers))`, co.CIK, co.Ticker)
-	if err != nil {
-		return fmt.Errorf("save ticker: %w", err)
+		return fmt.Errorf("save %s: %w", name, err)
 	}
 	return nil
 }
 
-func reason(err error) string {
-	switch {
-	case errors.Is(err, fetch.ErrRefused):
-		return "The SEC is refusing requests for now."
-	case errors.Is(err, fetch.ErrTooLarge):
-		return "The file is too large."
-	case errors.Is(err, fetch.ErrNotFound):
-		return "The SEC says the file is missing."
+func listName(cik int64) string    { return fmt.Sprintf("filings/%d", cik) }
+func figuresName(cik int64) string { return fmt.Sprintf("figures/%d", cik) }
+
+// List is a company's filings as last checked. checked is zero if they never were.
+func (l *Library) List(ctx context.Context, cik int64) (list sec.List, checked time.Time, err error) {
+	body, checked, ok, err := l.saved(ctx, listName(cik))
+	if err != nil || !ok {
+		return sec.List{}, time.Time{}, err
 	}
-	return "The download didn't work."
+	if err := json.Unmarshal(body, &list); err != nil {
+		return sec.List{}, time.Time{}, fmt.Errorf("read saved filing list: %w", err)
+	}
+	return list, checked, nil
 }
 
-func (s *Service) download(ctx context.Context, co sec.Company, f sec.Filing) error {
-	if err := ctx.Err(); err != nil {
+// Figures are a company's reported figures as last checked, or nil.
+func (l *Library) Figures(ctx context.Context, cik int64) (*figures.Facts, time.Time, error) {
+	body, checked, ok, err := l.saved(ctx, figuresName(cik))
+	if err != nil || !ok {
+		return nil, time.Time{}, err
+	}
+	f, err := figures.Read(body)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("read saved figures: %w", err)
+	}
+	return f, checked, nil
+}
+
+// Document is one saved file of a filing.
+type Document struct {
+	ID   int64
+	Type string // such as 10-K or EX-99.1
+	Text string
+}
+
+// Documents returns the documents of one saved filing. They can be large, so ask
+// for one filing at a time. A filing is saved whole or not at all.
+func (l *Library) Documents(ctx context.Context, accession string) ([]Document, error) {
+	rows, err := l.DB.Query(ctx, `SELECT id, doc_type, body_text FROM documents WHERE accession = $1 ORDER BY id`, accession)
+	if err != nil {
+		return nil, fmt.Errorf("load filing: %w", err)
+	}
+	docs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Document])
+	if err != nil {
+		return nil, fmt.Errorf("load filing: %w", err)
+	}
+	return docs, nil
+}
+
+// Saved returns which of these filings are saved, by accession number.
+func (l *Library) Saved(ctx context.Context, filings []sec.Filing) (map[string]bool, error) {
+	ids := make([]string, len(filings))
+	for i, f := range filings {
+		ids[i] = f.Accession
+	}
+	rows, err := l.DB.Query(ctx, `SELECT accession FROM filings WHERE accession = ANY ($1)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("check saved filings: %w", err)
+	}
+	have := map[string]bool{}
+	var acc string
+	if _, err := pgx.ForEachRow(rows, []any{&acc}, func() error { have[acc] = true; return nil }); err != nil {
+		return nil, fmt.Errorf("check saved filings: %w", err)
+	}
+	return have, nil
+}
+
+// missing returns those of the filings that aren't saved.
+func (l *Library) missing(ctx context.Context, filings []sec.Filing) ([]sec.Filing, error) {
+	have, err := l.Saved(ctx, filings)
+	if err != nil {
+		return nil, err
+	}
+	var out []sec.Filing
+	for _, f := range filings {
+		if !have[f.Accession] {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+// download gets one filing and saves all of it in one transaction, or nothing.
+func (l *Library) download(ctx context.Context, co sec.Company, f sec.Filing, forVisitor bool) error {
+	if err := l.roomLeft(ctx, forVisitor); err != nil {
 		return err
 	}
-	docs, accepted, err := s.SEC.Documents(ctx, f)
+	docs, accepted, err := l.SEC.Documents(ctx, f)
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+	date, err := time.Parse(time.DateOnly, f.FilingDate)
+	if err != nil {
+		return fmt.Errorf("filing date: %w", err)
+	}
+	items := f.Items
+	if items == nil {
+		items = []string{} // the column can't be null
+	}
+	return pgx.BeginFunc(ctx, l.DB, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO companies (cik, name) VALUES ($1, $2)
 			ON CONFLICT (cik) DO UPDATE SET name = excluded.name`, co.CIK, co.Name)
 		if err != nil {
 			return fmt.Errorf("save company: %w", err)
 		}
-		date, err := time.Parse(time.DateOnly, f.FilingDate)
-		if err != nil {
-			return fmt.Errorf("filing date: %w", err)
-		}
 		tag, err := tx.Exec(ctx, `INSERT INTO filings (accession, cik, form, filing_date, accepted_raw, accepted_at, items)
 			VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`,
-			f.Accession, co.CIK, f.Form, date, f.AcceptedRaw, accepted, f.Items)
+			f.Accession, co.CIK, f.Form, date, f.AcceptedRaw, accepted, items)
 		if err != nil {
 			return fmt.Errorf("save filing: %w", err)
 		}
 		if tag.RowsAffected() == 0 {
-			return nil // another request saved it first
+			return nil // another program saved it first
 		}
 		for _, d := range docs {
 			sum := sha256.Sum256(d.Content)
@@ -252,64 +186,85 @@ func (s *Service) download(ctx context.Context, co sec.Company, f sec.Filing) er
 	})
 }
 
-func (s *Service) load(ctx context.Context, accessions []string) (map[string]FilingInfo, error) {
-	rows, err := s.DB.Query(ctx, `
-		SELECT f.accession, f.cik, f.form, f.filing_date, f.accepted_at, f.items, d.id, d.name, d.doc_type
-		FROM filings f JOIN documents d USING (accession)
-		WHERE f.accession = ANY ($1) ORDER BY d.id`, accessions)
+// Info describes a saved document. The JSON names are part of the public API.
+type Info struct {
+	ID        int64     `json:"id"`
+	CIK       int64     `json:"-"`
+	Name      string    `json:"name"`
+	Type      string    `json:"type"`
+	Form      string    `json:"form"`
+	Company   string    `json:"company"`
+	Filed     string    `json:"filed"`
+	Accession string    `json:"accession"`
+	SourceURL string    `json:"sourceUrl"`
+	FilingURL string    `json:"filingUrl"`
+	SavedAt   time.Time `json:"savedAt"`
+	SHA256    string    `json:"sha256"` // of the original file
+}
+
+// Text returns most bytes of a document's text from start, or a little less, so
+// that no character is cut. at is where it really starts, total how long all of it
+// is. Only that part is read from the database, since a whole one can be large.
+func (l *Library) Text(ctx context.Context, id int64, start, most int) (i Info, text string, at, total int, err error) {
+	start = min(max(start, 0), math.MaxInt32) // the most that the database can count to
+	var part []byte
+	i, err = l.document(ctx, id, `octet_length(d.body_text),
+		substring(convert_to(d.body_text, 'UTF8') from greatest(least($2, octet_length(d.body_text)) - 3, 0) + 1 for $3 + 6)`,
+		[]any{start, most}, &total, &part)
 	if err != nil {
-		return nil, fmt.Errorf("load filings: %w", err)
+		return i, "", 0, 0, err
 	}
-	defer rows.Close()
-	out := map[string]FilingInfo{}
-	for rows.Next() {
-		var f sec.Filing
-		var date time.Time
-		var accepted *time.Time
-		var d DocumentInfo
-		if err := rows.Scan(&f.Accession, &f.CIK, &f.Form, &date, &accepted, &f.Items, &d.ID, &d.Name, &d.Type); err != nil {
-			return nil, fmt.Errorf("load filings: %w", err)
+	start = min(start, total)
+	from := max(start-3, 0) // where part starts; a character has at most four bytes
+	whole := func(n int) int {
+		for n > 0 && n < len(part) && !utf8.RuneStart(part[n]) {
+			n--
 		}
-		info, ok := out[f.Accession]
-		if !ok {
-			info = FilingInfo{Accession: f.Accession, Form: f.Form, FilingDate: date.Format(time.DateOnly),
-				AcceptedAt: accepted, Items: f.Items, SourceURL: f.IndexURL()}
-		}
-		info.Documents = append(info.Documents, d)
-		out[f.Accession] = info
+		return n
 	}
-	return out, rows.Err()
+	a := whole(start - from)
+	b := whole(min(a+most, len(part)))
+	return i, string(part[a:b]), from + a, total, nil
 }
 
-type DocumentText struct {
-	ID         int64     `json:"id"`
-	Name       string    `json:"name"`
-	Type       string    `json:"type"`
-	Form       string    `json:"form"`
-	FilingDate string    `json:"filingDate"`
-	Company    string    `json:"company"`
-	URL        string    `json:"url"`
-	SHA256     string    `json:"sha256"`
-	FetchedAt  time.Time `json:"fetchedAt"`
-	Text       string    `json:"text"`
+// Original returns a document's file as the SEC sent it, and all of its text.
+func (l *Library) Original(ctx context.Context, id int64) (i Info, text string, content []byte, err error) {
+	i, err = l.document(ctx, id, `d.body_text, d.content`, nil, &text, &content)
+	return i, text, content, err
 }
 
-func (s *Service) Document(ctx context.Context, id int64) (DocumentText, error) {
-	var d DocumentText
+// document reads what a document is, and these columns of it. They are never made
+// from anything a visitor sent.
+func (l *Library) document(ctx context.Context, id int64, columns string, args []any, into ...any) (i Info, err error) {
 	var date time.Time
 	var sum []byte
-	err := s.DB.QueryRow(ctx, `
-		SELECT d.id, d.name, d.doc_type, f.form, f.filing_date, c.name, d.url, d.sha256, d.fetched_at, d.body_text
-		FROM documents d JOIN filings f USING (accession) JOIN companies c USING (cik)
-		WHERE d.id = $1`, id).
-		Scan(&d.ID, &d.Name, &d.Type, &d.Form, &date, &d.Company, &d.URL, &sum, &d.FetchedAt, &d.Text)
+	var f sec.Filing
+	err = l.DB.QueryRow(ctx, `SELECT d.id, d.name, d.doc_type, f.form, f.filing_date, f.accession, f.cik, c.name, d.url,
+			d.sha256, d.fetched_at, `+columns+`
+		FROM documents d JOIN filings f USING (accession) JOIN companies c USING (cik) WHERE d.id = $1`, append([]any{id}, args...)...).
+		Scan(append([]any{&i.ID, &i.Name, &i.Type, &i.Form, &date, &f.Accession, &f.CIK, &i.Company, &i.SourceURL, &sum, &i.SavedAt}, into...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return d, errNotFound
+		return i, ErrNotFound
 	}
 	if err != nil {
-		return d, fmt.Errorf("load document: %w", err)
+		return i, fmt.Errorf("load document: %w", err)
 	}
-	d.FilingDate = date.Format(time.DateOnly)
-	d.SHA256 = fmt.Sprintf("%x", sum)
-	return d, nil
+	i.CIK, i.Filed, i.Accession, i.FilingURL = f.CIK, date.Format(time.DateOnly), f.Accession, f.IndexURL()
+	i.SHA256 = fmt.Sprintf("%x", sum)
+	return i, nil
+}
+
+// MainDocuments returns the number of each saved filing's main document.
+func (l *Library) MainDocuments(ctx context.Context, accessions []string) (map[string]int64, error) {
+	rows, err := l.DB.Query(ctx, `SELECT accession, min(id) FROM documents WHERE accession = ANY ($1) GROUP BY accession`, accessions)
+	if err != nil {
+		return nil, fmt.Errorf("find saved filings: %w", err)
+	}
+	out := map[string]int64{}
+	var acc string
+	var id int64
+	if _, err := pgx.ForEachRow(rows, []any{&acc, &id}, func() error { out[acc] = id; return nil }); err != nil {
+		return nil, fmt.Errorf("find saved filings: %w", err)
+	}
+	return out, nil
 }

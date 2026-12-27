@@ -1,5 +1,5 @@
 // Command devserver runs Trace against an invented SEC, for working on the page
-// without the internet. Look up the ticker DEMO. It is never shipped.
+// without the internet. Ask about the company DEMO. It is never shipped.
 package main
 
 import (
@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/johnruge/trace/internal/app"
 	"github.com/johnruge/trace/internal/stockpack/sec/sectest"
@@ -19,8 +20,8 @@ func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	cfg, err := app.FromEnv()
 	if err == nil {
-		log.Warn("using invented SEC data; try the ticker DEMO")
-		err = app.Run(ctx, cfg, log, &sectest.SEC{})
+		log.Warn("using invented SEC data; ask about DEMO")
+		err = app.Run(ctx, cfg, log, &app.Demo{SEC: &sectest.SEC{Today: time.Now()}, Now: time.Now})
 	}
 	if err != nil {
 		log.Error("stopped", "err", err)

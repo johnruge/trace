@@ -1,10 +1,31 @@
-# Caddy is the only part of Trace that anyone can reach. It serves the chat page
-# and passes /api to the Go server, which has no public address.
+# Caddy is the only part of Trace that anyone can reach. It serves the page and
+# passes questions to the Go server, which has no public address.
 {
 	admin off
+	servers {
+		# Someone sending very slowly shouldn't hold a connection open.
+		timeouts {
+			read_header 5s
+			read_body 10s
+			write 90s
+			idle 2m
+		}
+	}
+	log default {
+		# Addresses can contain people's questions, so they stay out of the logs.
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+				request>remote_ip delete
+				request>client_ip delete
+			}
+		}
+	}
 }
 
-# Phase 2 sets SITE_ADDRESS to a domain name, and Caddy then handles HTTPS.
+# On a public server SITE_ADDRESS is a domain name, and Caddy then handles HTTPS.
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 
@@ -13,14 +34,22 @@
 	}
 
 	header {
-		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		# ? leaves alone the stricter rules the server sends with a filing's own page.
+		?Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		Referrer-Policy no-referrer
 		X-Content-Type-Options nosniff
 		-Server
 	}
 
-	handle /api/* {
+	@server path /api/* /mcp /openapi.json /llms.txt
+	handle @server {
 		reverse_proxy server:8081
+	}
+
+	# Agents look here for a login to use. Saying "not found" tells them none is needed;
+	# the page below would confuse them.
+	handle /.well-known/* {
+		respond 404
 	}
 
 	handle {

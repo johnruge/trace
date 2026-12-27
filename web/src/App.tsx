@@ -1,73 +1,64 @@
-import { type FormEvent, useEffect, useState } from "react";
-import { ApiError, api } from "./api.ts";
-import { Chat } from "./Chat.tsx";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AboutPage } from "./AboutPage.tsx";
+import { AccountPage } from "./AccountPage.tsx";
+import { readAddress } from "./address.ts";
+import { type Account, api } from "./api.ts";
+import { DocumentPage } from "./DocumentPage.tsx";
+import { FindPage } from "./FindPage.tsx";
+import { Link, useAddress } from "./navigation.tsx";
+import { useTitle } from "./parts.tsx";
 
-type State = "checking" | "out" | "in" | "offline";
+// null until the server has said whether this browser is signed in.
+export type AccountState = Account | "unreachable" | null;
 
 export function App() {
-  const [state, setState] = useState<State>("checking");
+  useAddress();
+  const page = readAddress(location.pathname, location.search);
+  const [account, setAccount] = useState<AccountState>(null);
+  // Kept here so that moving to another page can't lose a key that is shown only once.
+  const [newKey, setNewKey] = useState("");
+  const main = useRef<HTMLElement>(null);
 
-  const check = () => {
-    setState("checking");
-    api.session().then(
-      () => setState("in"),
-      (e: ApiError) => setState(e.code === "login_required" ? "out" : "offline"),
-    );
-  };
-  useEffect(check, []);
+  const checkAccount = useCallback(
+    () => api.account().then(setAccount, () => setAccount("unreachable")),
+    [],
+  );
+  useEffect(() => void checkAccount(), [checkAccount]);
 
-  if (state === "checking") return null;
-  if (state === "offline") {
-    return (
-      <main className="center">
-        <div className="card">
-          <h1>Trace isn't answering</h1>
-          <p>The page loaded, but the server behind it didn't respond.</p>
-          <button className="primary" onClick={check}>Try again</button>
-        </div>
-      </main>
-    );
-  }
-  if (state === "out") return <Login onDone={() => setState("in")} />;
-  return <Chat onLoggedOut={() => setState("out")} />;
-}
-
-function Login({ onDone }: { onDone: () => void }) {
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      await api.login(password);
-      onDone();
-    } catch (err) {
-      setError((err as ApiError).message);
-      setBusy(false);
-    }
-  }
+  // Moving to another page doesn't reload, so screen readers must be taken there.
+  // The empty search page moves to its own input instead.
+  const last = useRef(page.name);
+  const emptySearch = page.name === "find" && !page.q;
+  useEffect(() => {
+    if (last.current !== page.name && !emptySearch) main.current?.focus({ preventScroll: true });
+    last.current = page.name;
+  }, [page.name, emptySearch]);
 
   return (
-    <main className="center">
-      <form className="card" onSubmit={submit}>
-        <h1>Trace</h1>
-        <p>Research with sources you can check.</p>
-        <label htmlFor="password">Password</label>
-        <input
-          id="password"
-          type="password"
-          autoComplete="current-password"
-          autoFocus
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        <p className="error" role="alert">{error}</p>
-        <button className="primary" disabled={busy}>{busy ? "Checking…" : "Log in"}</button>
-      </form>
-    </main>
+    <>
+      <main ref={main} tabIndex={-1} className={page.name}>
+        {page.name === "find" && <FindPage q={page.q} account={account} />}
+        {page.name === "document" && <DocumentPage key={`${page.id} ${page.range?.start} ${page.range?.end}`} page={page} />}
+        {page.name === "account" && <AccountPage account={account} checkAccount={checkAccount} newKey={newKey} setNewKey={setNewKey} />}
+        {page.name === "about" && <AboutPage />}
+        {page.name === "missing" && <MissingPage />}
+      </main>
+      <footer>
+        <nav aria-label="Site">
+          <Link href="/about">About</Link> · <Link href="/about#agents">For agents</Link> · <Link href="/account">Account</Link>
+        </nav>
+        <p>Source: U.S. SEC EDGAR. Not affiliated with the SEC. Not investment advice. Can miss filings; check the original.</p>
+      </footer>
+    </>
+  );
+}
+
+function MissingPage() {
+  useTitle("Page not found");
+  return (
+    <>
+      <h1>There is no page here</h1>
+      <p><Link href="/">New search</Link></p>
+    </>
   );
 }

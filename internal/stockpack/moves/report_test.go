@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/johnruge/trace/internal/stockpack/filings"
 )
 
 const reportFile = "../../../docs/move-report.md"
@@ -20,7 +18,7 @@ var update = flag.Bool("update", false, "rewrite "+reportFile)
 type question struct {
 	Name    string
 	Days    []Day
-	Filings []filings.FilingInfo
+	Filings []Filing
 	Reason  string // accession of the filing behind the move, or empty if none was
 }
 
@@ -89,7 +87,7 @@ func TestReport(t *testing.T) {
 	var table strings.Builder
 	rules, byDate := map[string]int{}, map[string]int{}
 	for _, q := range questions {
-		if q.Reason != "" && !slices.ContainsFunc(q.Filings, func(f filings.FilingInfo) bool { return f.Accession == q.Reason }) {
+		if q.Reason != "" && !slices.ContainsFunc(q.Filings, func(f Filing) bool { return f.Accession == q.Reason }) {
 			t.Fatalf("%s: the reason %q is not one of the filings", q.Name, q.Reason)
 		}
 		day := q.Days[len(q.Days)-1].Date

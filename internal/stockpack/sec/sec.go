@@ -23,23 +23,15 @@ import (
 	"github.com/johnruge/trace/internal/core/fetch"
 )
 
-var ErrUnknownTicker = errors.New("no company uses that ticker")
+// Every is the gap to leave between requests. 200 ms could fit 6 into one second.
+const Every = 220 * time.Millisecond
 
-const (
-	tickersURL = "https://www.sec.gov/files/company_tickers.json"
-	tickersTTL = 24 * time.Hour
-
-	// Every is the gap to leave between requests. 200 ms could fit 6 into one second.
-	Every = 220 * time.Millisecond
-)
-
+// Client only downloads and reads. Saving is the filings package's job.
 type Client struct {
 	get *fetch.Client
-
-	mu        sync.Mutex
-	companies []Company
-	tickers   map[string]Company
-	loadedAt  time.Time
+	// A large filing takes many times its size in memory while it is read, so only
+	// one is read at a time.
+	reading sync.Mutex
 }
 
 // New builds a client that follows the SEC's fair-access rules: it says who is
@@ -65,13 +57,22 @@ type Company struct {
 }
 
 type Filing struct {
-	Accession   string // the SEC's unique filing number
-	CIK         int64
-	Form        string
-	FilingDate  string   // YYYY-MM-DD
-	AcceptedRaw string   // can be hours off; use the time Documents returns
-	Items       []string // 8-K section numbers, such as 5.02
-	PrimaryDoc  string
+	Accession   string   `json:"accession"` // the SEC's unique filing number
+	CIK         int64    `json:"cik"`
+	Form        string   `json:"form"`
+	FilingDate  string   `json:"filed"`                // YYYY-MM-DD
+	ReportDate  string   `json:"reportDate,omitempty"` // the day of the event, or the end of the period reported
+	AcceptedRaw string   `json:"accepted"`             // can be hours off; use the time Documents returns
+	Items       []string `json:"items,omitempty"`      // 8-K section numbers, such as 5.02
+	PrimaryDoc  string   `json:"primaryDoc"`
+}
+
+// List is a company's 8-K, 10-Q and 10-K filings, newest first.
+type List struct {
+	Filings []Filing `json:"filings"`
+	// ReachesBackTo is the oldest filing of any form in the SEC's recent list. It
+	// covers at least a year, but busy companies have older ones that aren't in it.
+	ReachesBackTo string `json:"reachesBackTo"`
 }
 
 type Document struct {
@@ -91,48 +92,9 @@ func CleanTicker(s string) (string, bool) {
 	return s, tickerShape.MatchString(s)
 }
 
-func (c *Client) Company(ctx context.Context, ticker string) (Company, error) {
-	_, tickers, err := c.list(ctx)
-	if err != nil {
-		return Company{}, err
-	}
-	co, ok := tickers[ticker]
-	if !ok {
-		return Company{}, ErrUnknownTicker
-	}
-	return co, nil
-}
-
 // Companies is everyone in the SEC's list, the largest first.
 func (c *Client) Companies(ctx context.Context) ([]Company, error) {
-	all, _, err := c.list(ctx)
-	return all, err
-}
-
-// list is kept for a day.
-func (c *Client) list(ctx context.Context) ([]Company, map[string]Company, error) {
-	c.mu.Lock()
-	all, tickers, fresh := c.companies, c.tickers, time.Since(c.loadedAt) < tickersTTL
-	c.mu.Unlock()
-	if fresh {
-		return all, tickers, nil
-	}
-	all, err := c.loadCompanies(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	tickers = make(map[string]Company, len(all))
-	for _, co := range all {
-		tickers[co.Ticker] = co
-	}
-	c.mu.Lock()
-	c.companies, c.tickers, c.loadedAt = all, tickers, time.Now()
-	c.mu.Unlock()
-	return all, tickers, nil
-}
-
-func (c *Client) loadCompanies(ctx context.Context) ([]Company, error) {
-	body, _, err := c.get.Get(ctx, tickersURL)
+	body, _, err := c.get.Get(ctx, "https://www.sec.gov/files/company_tickers.json")
 	if err != nil {
 		return nil, fmt.Errorf("company list: %w", err)
 	}
@@ -160,6 +122,9 @@ func (c *Client) loadCompanies(ctx context.Context) ([]Company, error) {
 	all := make([]Company, 0, len(rows))
 	for _, n := range places {
 		r := rows[strconv.Itoa(n)]
+		if r.CIK <= 0 || r.Ticker == "" || r.Title == "" {
+			return nil, errors.New("read company list: a company has no number, ticker or name")
+		}
 		all = append(all, Company{CIK: r.CIK, Ticker: r.Ticker, Name: r.Title})
 	}
 	return all, nil
@@ -171,17 +136,27 @@ var (
 	fileShape      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 )
 
-// Recent lists the newest 8-K, 10-Q and 10-K filings, newest first.
-func (c *Client) Recent(ctx context.Context, cik int64, limit int) ([]Filing, error) {
+// Figures is everything the company reported in machine-readable form, as the SEC
+// sends it: several megabytes of JSON.
+func (c *Client) Figures(ctx context.Context, cik int64) ([]byte, error) {
+	body, _, err := c.get.Get(ctx, fmt.Sprintf("https://data.sec.gov/api/xbrl/companyfacts/CIK%010d.json", cik))
+	if err != nil {
+		return nil, fmt.Errorf("figures: %w", err)
+	}
+	return body, nil
+}
+
+func (c *Client) List(ctx context.Context, cik int64) (List, error) {
 	body, _, err := c.get.Get(ctx, fmt.Sprintf("https://data.sec.gov/submissions/CIK%010d.json", cik))
 	if err != nil {
-		return nil, fmt.Errorf("filing list: %w", err)
+		return List{}, fmt.Errorf("filing list: %w", err)
 	}
 	var in struct {
 		Filings struct {
 			Recent struct {
 				Accession []string `json:"accessionNumber"`
 				Date      []string `json:"filingDate"`
+				Report    []string `json:"reportDate"`
 				Accepted  []string `json:"acceptanceDateTime"`
 				Form      []string `json:"form"`
 				Items     []string `json:"items"`
@@ -190,18 +165,24 @@ func (c *Client) Recent(ctx context.Context, cik int64, limit int) ([]Filing, er
 		} `json:"filings"`
 	}
 	if err := json.Unmarshal(body, &in); err != nil {
-		return nil, fmt.Errorf("read filing list: %w", err)
+		return List{}, fmt.Errorf("read filing list: %w", err)
 	}
 	// The SEC sends one array per column; a row is the same index in each.
 	r := in.Filings.Recent
 	n := len(r.Accession)
-	for _, col := range [][]string{r.Date, r.Accepted, r.Form, r.Items, r.Primary} {
+	if r.Accession == nil { // a new company has an empty list, not a missing one
+		return List{}, errors.New("read filing list: it isn't where it used to be")
+	}
+	for _, col := range [][]string{r.Date, r.Report, r.Accepted, r.Form, r.Items, r.Primary} {
 		if len(col) != n {
-			return nil, errors.New("read filing list: columns have different lengths")
+			return List{}, errors.New("read filing list: columns have different lengths")
 		}
 	}
-	var out []Filing
+	out := List{Filings: []Filing{}}
 	for i := range n {
+		if day := r.Date[i]; out.ReachesBackTo == "" || day < out.ReachesBackTo {
+			out.ReachesBackTo = day
+		}
 		if !slices.Contains(wantedForms, r.Form[i]) {
 			continue
 		}
@@ -209,17 +190,17 @@ func (c *Client) Recent(ctx context.Context, cik int64, limit int) ([]Filing, er
 		if !accessionShape.MatchString(r.Accession[i]) || !fileShape.MatchString(r.Primary[i]) {
 			continue
 		}
-		items := []string{}
+		var items []string
 		if r.Items[i] != "" {
 			items = strings.Split(r.Items[i], ",")
 		}
-		out = append(out, Filing{
-			Accession: r.Accession[i], CIK: cik, Form: r.Form[i], FilingDate: r.Date[i],
+		out.Filings = append(out.Filings, Filing{
+			Accession: r.Accession[i], CIK: cik, Form: r.Form[i], FilingDate: r.Date[i], ReportDate: r.Report[i],
 			AcceptedRaw: r.Accepted[i], Items: items, PrimaryDoc: r.Primary[i],
 		})
 	}
-	slices.SortStableFunc(out, func(a, b Filing) int { return strings.Compare(b.FilingDate, a.FilingDate) })
-	return out[:min(limit, len(out))], nil
+	slices.SortStableFunc(out.Filings, func(a, b Filing) int { return strings.Compare(b.FilingDate, a.FilingDate) })
+	return out, nil
 }
 
 // Documents downloads the main document and, for an 8-K, its press releases.
@@ -250,7 +231,9 @@ func (c *Client) Documents(ctx context.Context, f Filing) ([]Document, time.Time
 		if err != nil {
 			return nil, time.Time{}, fmt.Errorf("download %s: %w", x.name, err)
 		}
+		c.reading.Lock()
 		text, err := Text(body, contentType)
+		c.reading.Unlock()
 		if err != nil {
 			return nil, time.Time{}, fmt.Errorf("read %s: %w", x.name, err)
 		}
@@ -265,6 +248,9 @@ func (f Filing) folder() string {
 
 // IndexURL is the filing's own page on sec.gov.
 func (f Filing) IndexURL() string { return f.folder() + f.Accession + "-index.html" }
+
+// PrimaryURL is the main document on sec.gov.
+func (f Filing) PrimaryURL() string { return f.folder() + f.PrimaryDoc }
 
 func readable(name string) bool {
 	ext := strings.ToLower(path.Ext(name))
