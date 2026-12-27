@@ -144,7 +144,8 @@ func TestSearchDocument(t *testing.T) {
 func TestToolsTellTheModelAboutMistakes(t *testing.T) {
 	t.Parallel()
 	s := service(t, &sectest.SEC{})
-	id := save(t, s, "a-1", "2026-02-03", "Costs rose.")
+	id := save(t, s, "a-1", "2026-02-03", "Costs rose in 2025, and sales of 4000 cars held up.")
+	empty := save(t, s, "a-2", "2026-02-04", "")
 	for _, tc := range []struct{ tool, input, want string }{
 		{"list_filings", "why did Tesla drop?", "is not a ticker"},
 		{"list_filings", "NOPE", "No company uses the ticker NOPE"},
@@ -153,6 +154,11 @@ func TestToolsTellTheModelAboutMistakes(t *testing.T) {
 		{"search_document", "999 revenue", "There is no document 999"},
 		{"search_document", fmt.Sprintf("%d ose", id), "Nothing in document"}, // not the start of "rose"
 		{"search_document", fmt.Sprintf("%d ?!", id), "Nothing in document"},
+		{"search_document", fmt.Sprintf("%d Tesla's boat", id), "Nothing in document"}, // "s" is not "sales"
+		{"search_document", fmt.Sprintf("%d TESLA’S boat", id), "Nothing in document"}, // nor with a curly mark
+		{"search_document", fmt.Sprintf("%d 4.2", id), "Nothing in document"},          // not in "4000" and "2025"
+		{"search_document", fmt.Sprint(empty), "has no text"},
+		{"search_document", fmt.Sprintf("%d costs", empty), "has no text"},
 	} {
 		if r := use(t, s, tc.tool, tc.input); !strings.Contains(r.Shown, tc.want) || len(r.Sources) != 0 {
 			t.Errorf("%s %q: %+v", tc.tool, tc.input, r)
@@ -207,6 +213,14 @@ func TestSplit(t *testing.T) {
 		if name == "lines" && !strings.HasSuffix(parts[0], "A short line.") {
 			t.Errorf("%s: cut inside a line: %q", name, parts[0])
 		}
+	}
+}
+
+func TestBestFindsWholeNumbers(t *testing.T) {
+	t.Parallel()
+	parts := []string{"Sales in 2025.", "Sales were $4.2 billion.", "It sold 4000 cars and 2 boats."}
+	if picked, matches := best(parts, "4.2"); matches != 2 || !slices.Equal(picked, []int{1, 2}) {
+		t.Errorf("picked %v of %d", picked, matches)
 	}
 }
 

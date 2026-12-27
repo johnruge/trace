@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,7 +41,7 @@ func (s *Service) Tools() []agent.Tool {
 			Name: "search_document",
 			About: "Shows the parts of one saved document that best match some words. " +
 				"Input: the document's number, then up to 20 words, such as: 12 revenue forecast. " +
-				"A word also finds longer words that start with it, so resign finds resigned. " +
+				"A word also finds longer words that start with it, so resign finds resigned. Numbers match only whole numbers. " +
 				"With only a number, it shows the start of the document. " +
 				"To quote a document, use its number as the source.",
 			Use: s.searchDocument,
@@ -112,6 +113,10 @@ func (s *Service) searchDocument(ctx context.Context, input string) (agent.Resul
 		return agent.Result{}, err
 	}
 
+	if d.Text == "" {
+		return shown("Document %d has no text. It may hold only pictures.", id)
+	}
+
 	all := split(d.Text)
 	var picked []int
 	about := "The start of the document"
@@ -171,7 +176,7 @@ func split(text string) []string {
 // words score more, so "the" hardly counts.
 func best(parts []string, query string) (picked []int, matches int) {
 	var wanted []string
-	for _, w := range words(query) {
+	for _, w := range words(possessive.ReplaceAllString(query, " ")) {
 		if !slices.Contains(wanted, w) && len(wanted) < maxWords {
 			wanted = append(wanted, w)
 		}
@@ -182,7 +187,7 @@ func best(parts []string, query string) (picked []int, matches int) {
 		has[i] = make([]bool, len(wanted))
 		in := words(p)
 		for j, w := range wanted {
-			if slices.ContainsFunc(in, func(s string) bool { return strings.HasPrefix(s, w) }) {
+			if slices.ContainsFunc(in, func(s string) bool { return fits(s, w) }) {
 				has[i][j] = true
 				found[j]++
 			}
@@ -205,6 +210,15 @@ func best(parts []string, query string) (picked []int, matches int) {
 	picked = picked[:min(len(picked), maxPassages)]
 	slices.Sort(picked)
 	return picked, matches
+}
+
+// possessive is the end of "Tesla's". Alone, the s would match almost every part.
+var possessive = regexp.MustCompile(`(?i)['’]s\b`)
+
+// fits reports whether a document's word is, or starts with, the wanted one. A
+// number must be the same: 20 is not 2025.
+func fits(word, wanted string) bool {
+	return word == wanted || !unicode.IsDigit(rune(wanted[0])) && strings.HasPrefix(word, wanted)
 }
 
 func words(s string) []string {
