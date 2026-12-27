@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // the server image has no time zone files
 
 	"golang.org/x/net/html"
 
@@ -26,6 +27,9 @@ var ErrUnknownTicker = errors.New("no company uses that ticker")
 const (
 	tickersURL = "https://www.sec.gov/files/company_tickers.json"
 	tickersTTL = 24 * time.Hour
+
+	// Every is the gap to leave between requests. 200 ms could fit 6 into one second.
+	Every = 220 * time.Millisecond
 )
 
 type Client struct {
@@ -38,12 +42,13 @@ type Client struct {
 
 // New builds a client that follows the SEC's fair-access rules: it says who is
 // asking, and stays under 5 requests in any second. The SEC's own limit is 10
-// per person, counted across all their machines. transport is nil outside tests.
-func New(contact string, transport http.RoundTripper) *Client {
+// per person, counted across all their machines, so everything that contacts the
+// SEC must share one limit. transport is nil outside tests.
+func New(contact string, limit fetch.Limit, transport http.RoundTripper) *Client {
 	return &Client{get: fetch.New(fetch.Options{
 		Hosts:     []string{"www.sec.gov", "data.sec.gov"},
 		UserAgent: "Trace " + contact,
-		Every:     220 * time.Millisecond, // 200 ms could fit 6 into one second
+		Limit:     limit,
 		MaxBytes:  30 << 20,
 		Timeout:   45 * time.Second,
 		Cooldown:  10 * time.Minute,
@@ -61,8 +66,8 @@ type Filing struct {
 	Accession   string // the SEC's unique filing number
 	CIK         int64
 	Form        string
-	FilingDate  string // YYYY-MM-DD
-	AcceptedRaw string
+	FilingDate  string   // YYYY-MM-DD
+	AcceptedRaw string   // can be hours off; use the time Documents returns
 	Items       []string // 8-K section numbers, such as 5.02
 	PrimaryDoc  string
 }
@@ -186,18 +191,19 @@ func (c *Client) Recent(ctx context.Context, cik int64, limit int) ([]Filing, er
 
 // Documents downloads the main document and, for an 8-K, its press releases.
 // Companies often put the actual news in exhibit 99.1, not the 8-K itself.
-func (c *Client) Documents(ctx context.Context, f Filing) ([]Document, error) {
+// It also returns when the SEC accepted the filing.
+func (c *Client) Documents(ctx context.Context, f Filing) ([]Document, time.Time, error) {
+	page, _, err := c.get.Get(ctx, f.IndexURL())
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("filing page: %w", err)
+	}
+	rows, accepted, err := parseIndex(page)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("read filing page: %w", err)
+	}
 	type file struct{ name, kind string }
 	files := []file{{f.PrimaryDoc, f.Form}}
 	if strings.HasPrefix(f.Form, "8-K") {
-		page, _, err := c.get.Get(ctx, f.IndexURL())
-		if err != nil {
-			return nil, fmt.Errorf("list exhibits: %w", err)
-		}
-		rows, err := parseIndex(page)
-		if err != nil {
-			return nil, fmt.Errorf("read exhibit list: %w", err)
-		}
 		for _, row := range rows {
 			if strings.HasPrefix(row.kind, "EX-99") && readable(row.name) {
 				files = append(files, file{row.name, row.kind})
@@ -209,15 +215,15 @@ func (c *Client) Documents(ctx context.Context, f Filing) ([]Document, error) {
 		u := f.folder() + x.name
 		body, contentType, err := c.get.Get(ctx, u)
 		if err != nil {
-			return nil, fmt.Errorf("download %s: %w", x.name, err)
+			return nil, time.Time{}, fmt.Errorf("download %s: %w", x.name, err)
 		}
 		text, err := Text(body, contentType)
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", x.name, err)
+			return nil, time.Time{}, fmt.Errorf("read %s: %w", x.name, err)
 		}
 		docs = append(docs, Document{Name: x.name, Type: x.kind, URL: u, Content: body, Text: text})
 	}
-	return docs, nil
+	return docs, accepted, nil
 }
 
 func (f Filing) folder() string {
@@ -234,14 +240,26 @@ func readable(name string) bool {
 
 type indexRow struct{ name, kind string }
 
-// parseIndex reads the filing page's table: number, description, document,
-// type, size. Only the file name is kept from each link, never its address.
-func parseIndex(page []byte) ([]indexRow, error) {
+// NewYork is the time zone of the stock market, and of the times on the SEC's
+// filing pages, which show it without saying so.
+var NewYork = func() *time.Location {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		panic(err) // can't happen: the zone is built into the program
+	}
+	return loc
+}()
+
+// parseIndex reads the filing page's "Accepted" time and its table: number,
+// description, document, type, size. Only the file name is kept from each link,
+// never its address.
+func parseIndex(page []byte) ([]indexRow, time.Time, error) {
 	root, err := html.Parse(bytes.NewReader(page))
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	var rows []indexRow
+	var accepted, label string
 	tables := 0
 	for n := range root.Descendants() {
 		if n.Type != html.ElementNode {
@@ -249,6 +267,16 @@ func parseIndex(page []byte) ([]indexRow, error) {
 		}
 		if n.Data == "table" && strings.Contains(attr(n, "class"), "tableFile") {
 			tables++
+		}
+		// Each fact is a pair of boxes: a label, then its value.
+		switch attr(n, "class") {
+		case "infoHead":
+			label = strings.TrimSpace(plain(n))
+		case "info":
+			if label == "Accepted" {
+				accepted = strings.TrimSpace(plain(n))
+			}
+			label = ""
 		}
 		if n.Data != "tr" {
 			continue
@@ -271,9 +299,13 @@ func parseIndex(page []byte) ([]indexRow, error) {
 	}
 	if tables == 0 {
 		// Better to fail than to quietly save an 8-K without its press release.
-		return nil, errors.New("the filing page has an unexpected layout")
+		return nil, time.Time{}, errors.New("the filing page has an unexpected layout")
 	}
-	return rows, nil
+	at, err := time.ParseInLocation(time.DateTime, accepted, NewYork)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("accepted time: %w", err)
+	}
+	return rows, at, nil
 }
 
 func attr(n *html.Node, key string) string {

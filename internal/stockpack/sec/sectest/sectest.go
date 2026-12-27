@@ -53,7 +53,7 @@ func (s *SEC) RoundTrip(r *http.Request) (*http.Response, error) {
 	case p == "/submissions/CIK0000000002.json":
 		return page(r, 200, "application/json", `{"filings":{"recent":{"accessionNumber":[],"filingDate":[],"acceptanceDateTime":[],"form":[],"items":[],"primaryDocument":[]}}}`), nil
 	case strings.HasPrefix(p, folder) && strings.HasSuffix(p, "-index.html"):
-		return page(r, 200, "text/html", index), nil
+		return page(r, 200, "text/html", index(p)), nil
 	case strings.HasPrefix(p, folder) && strings.HasSuffix(p, "/main.htm"):
 		return page(r, 200, "text/html", mainDoc), nil
 	case strings.HasPrefix(p, folder) && strings.HasSuffix(p, "/ex99-1.htm"):
@@ -67,18 +67,25 @@ func page(r *http.Request, status int, kind, body string) *http.Response {
 		Body: io.NopCloser(strings.NewReader(body))}
 }
 
+func accession(i int) string {
+	if i == 0 {
+		return EarningsAccession
+	}
+	return fmt.Sprintf("0000000001-26-%06d", 100-i)
+}
+
+func day(i int) string { return fmt.Sprintf("2026-%02d-%02d", 12-i/3, 28-i%3) }
+
 // submissions mixes in forms Trace ignores (4 and SC 13G).
 func submissions() string {
 	var acc, date, at, form, items, doc []string
 	kinds := []string{"8-K", "4", "10-Q", "8-K", "SC 13G", "10-K", "8-K/A"}
 	for i := range filings * 2 {
 		k := kinds[i%len(kinds)]
-		acc = append(acc, fmt.Sprintf(`"0000000001-26-%06d"`, 100-i))
-		if i == 0 {
-			acc[0] = `"` + EarningsAccession + `"`
-		}
-		d := fmt.Sprintf("2026-%02d-%02d", 12-i/3, 28-i%3)
+		acc = append(acc, `"`+accession(i)+`"`)
+		d := day(i)
 		date = append(date, `"`+d+`"`)
+		// Like the real list at times: New York time wrongly marked as UTC.
 		at = append(at, `"`+d+`T16:05:12.000Z"`)
 		form = append(form, `"`+k+`"`)
 		it := ""
@@ -93,7 +100,21 @@ func submissions() string {
 		j(acc), j(date), j(at), j(form), j(items), j(doc))
 }
 
-const index = `<html><body><table class="tableFile" summary="Document Format Files">
+// index is the page of the filing whose number is in path.
+func index(path string) string {
+	date := day(0)
+	for i := range filings * 2 {
+		if strings.HasSuffix(path, "/"+accession(i)+"-index.html") {
+			date = day(i)
+		}
+	}
+	return fmt.Sprintf(indexPage, date, date)
+}
+
+const indexPage = `<html><body><div class="formGrouping">
+<div class="infoHead">Filing Date</div><div class="info">%s</div>
+<div class="infoHead">Accepted</div><div class="info">%s 16:05:12</div>
+</div><table class="tableFile" summary="Document Format Files">
 <tr><th>Seq</th><th>Description</th><th>Document</th><th>Type</th><th>Size</th></tr>
 <tr><td>1</td><td>8-K</td><td><a href="/ix?doc=/Archives/edgar/data/1/x/main.htm">main.htm</a> iXBRL</td><td>8-K</td><td>100</td></tr>
 <tr><td>2</td><td>PRESS RELEASE</td><td><a href="https://evil.example/x/ex99-1.htm">ex99-1.htm</a></td><td>EX-99.1</td><td>100</td></tr>
