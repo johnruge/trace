@@ -255,7 +255,9 @@ func (scripted) Supports(context.Context, string, []claims.Passage) (claims.Verd
 	return claims.Verdict{Supported: true}, nil
 }
 
-func (scripted) Fix(_ context.Context, c claims.Claim, _ string) (claims.Claim, error) { return c, nil }
+func (scripted) Fix(_ context.Context, _ []agent.Lookup, c claims.Claim, _ string) (claims.Claim, error) {
+	return c, nil
+}
 
 func TestAgentQuotesASavedFiling(t *testing.T) {
 	t.Parallel()

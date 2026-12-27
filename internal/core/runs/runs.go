@@ -26,14 +26,35 @@ const (
 	pollEach = 2 * time.Second
 	// For saving after we've been told to stop.
 	saveLimit = 5 * time.Second
+	// How many runs may be waiting or working at once.
+	maxOpen = 5
 )
 
-var errLost = errors.New("the run was stopped or another worker has taken it over")
+var (
+	errLost = errors.New("the run was stopped or another worker has taken it over")
+	ErrBusy = errors.New("too many runs are waiting")
+)
 
-// Add puts a question in the queue and returns the run's ID.
-func Add(ctx context.Context, db *pgxpool.Pool, question string) (int64, error) {
+// Problem is an error with a message for the person who asked. Any other error
+// that ends a run is only logged.
+type Problem struct {
+	Message string
+	Err     error
+}
+
+func (p *Problem) Error() string { return p.Message + ": " + fmt.Sprint(p.Err) }
+func (p *Problem) Unwrap() error { return p.Err }
+
+// Add puts a question in the queue and returns the run's ID. follows is the run
+// it is a follow-up to, or nil.
+func Add(ctx context.Context, db *pgxpool.Pool, question string, follows *int64) (int64, error) {
 	var id int64
-	err := db.QueryRow(ctx, `INSERT INTO runs (question) VALUES ($1) RETURNING id`, question).Scan(&id)
+	err := db.QueryRow(ctx, `INSERT INTO runs (question, follows) SELECT $1, $2
+		WHERE (SELECT count(*) FROM runs WHERE status IN ('queued', 'running')) < $3
+		RETURNING id`, question, follows, maxOpen).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrBusy
+	}
 	if err != nil {
 		return 0, fmt.Errorf("add run: %w", err)
 	}
@@ -44,6 +65,8 @@ func Add(ctx context.Context, db *pgxpool.Pool, question string) (int64, error) 
 type Run struct {
 	ID       int64
 	Question string
+	Asked    time.Time
+	Follows  *int64 // the run this one follows up, if any
 
 	db    *pgxpool.Pool
 	tries int
@@ -168,7 +191,14 @@ func (w *Worker) next(ctx context.Context) (found bool, err error) {
 		err = r.end(ctx, `UPDATE runs SET status = 'queued', tries = tries - 1, lease_until = NULL`)
 	default:
 		log.Warn("run failed", "err", err)
-		err = r.end(ctx, `UPDATE runs SET status = 'failed', finished_at = now(), lease_until = NULL`)
+		message := "Something went wrong while working on this. Please ask again."
+		var p *Problem
+		if errors.As(err, &p) {
+			message = p.Message
+		} else if errors.Is(err, context.DeadlineExceeded) {
+			message = "One of the steps took too long. Please ask again."
+		}
+		err = r.end(ctx, `UPDATE runs SET status = 'failed', problem = $3, finished_at = now(), lease_until = NULL`, message)
 	}
 	if errors.Is(err, errLost) {
 		log.Info("run given up", "why", errLost)
@@ -200,7 +230,8 @@ func (w *Worker) watch(ctx context.Context, r *Run, cancel context.CancelCauseFu
 }
 
 func (w *Worker) take(ctx context.Context) (*Run, error) {
-	tag, err := w.DB.Exec(ctx, `UPDATE runs SET status = 'failed', finished_at = now(), lease_until = NULL
+	tag, err := w.DB.Exec(ctx, `UPDATE runs SET status = 'failed', finished_at = now(), lease_until = NULL,
+			problem = 'Trace stopped several times while working on this, so it gave up.'
 		WHERE status = 'running' AND lease_until < now() AND tries >= $1`, maxTries)
 	if err != nil {
 		return nil, fmt.Errorf("give up on runs: %w", err)
@@ -215,7 +246,7 @@ func (w *Worker) take(ctx context.Context) (*Run, error) {
 		WHERE id = (SELECT id FROM runs
 			WHERE status = 'queued' OR (status = 'running' AND lease_until < now())
 			ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id, question, tries`, lease).Scan(&r.ID, &r.Question, &r.tries)
+		RETURNING id, question, created_at, follows, tries`, lease).Scan(&r.ID, &r.Question, &r.Asked, &r.Follows, &r.tries)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -240,10 +271,11 @@ func (w *Worker) take(ctx context.Context) (*Run, error) {
 }
 
 // end applies the update, unless the run was stopped or another worker has it.
-func (r *Run) end(ctx context.Context, update string) error {
+// The update's own values start at $3.
+func (r *Run) end(ctx context.Context, update string, args ...any) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveLimit)
 	defer cancel()
-	tag, err := r.db.Exec(ctx, update+` WHERE id = $1 AND tries = $2 AND status = 'running'`, r.ID, r.tries)
+	tag, err := r.db.Exec(ctx, update+` WHERE id = $1 AND tries = $2 AND status = 'running'`, append([]any{r.ID, r.tries}, args...)...)
 	if err != nil {
 		return fmt.Errorf("end run: %w", err)
 	}
