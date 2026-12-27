@@ -15,7 +15,12 @@ const bigEnough = 1500
 var ordinary = set(`a i ai all an and are as at be best big by can ceo cfo coo cto did do does down drop eps etf ev
 	fall fda fell for from fy gdp go good had has have how in ipo is it its last low march may me more move much new news
 	next now of on one or out pe price q1 q2 q3 q4 rise rose sec share shares since so stock that the this to today uk up us
-	usa was week what when where which who why will with year yesterday you your`)
+	usa was week what when where which who why will with year yesterday you your
+	aov arpu arr aum bps cagr capex cogs cpi dau dei dtc ebit ebitda esg fcf fx gaap ir jv kpi loi m&a mau mrr nda nim oem
+	opex pr r&d roa roe roi roic saas sg&a ttm yoy qoq ytd`)
+
+// Company names that are also everyday words. They count only with a capital.
+var everyday = set(`ball block carrier energy gap global key match progressive root snap sun target unity`)
 
 // Endings that people leave out of a company's name.
 var endings = set(`inc incorporated corp corporation co company cos ltd limited plc llc lp sa nv ag se ab asa holdings holding
@@ -33,12 +38,12 @@ func set(s string) map[string]bool {
 }
 
 // Find returns the companies a question names, by ticker or by name. More than
-// one means the question isn't clear, or is about several. list has the largest
-// companies first, as the SEC's does.
-func Find(list []Company, question string) []Company {
+// one means the question isn't clear, or is about several. sure is false if they
+// only share the first word of their names, which may just be a word: "First
+// quarter". list has the largest companies first, as the SEC's does.
+func Find(list []Company, question string) (found []Company, sure bool) {
 	typed := strings.Fields(question)
 	hasLower := strings.IndexFunc(question, unicode.IsLower) >= 0
-	var found []Company
 	add := func(co Company) {
 		// One company can have several tickers, one for each class of share.
 		if !slices.ContainsFunc(found, func(c Company) bool { return c.CIK == co.CIK }) {
@@ -46,6 +51,7 @@ func Find(list []Company, question string) []Company {
 		}
 	}
 
+	certain := false // written as $TSLA, or with nothing else
 	for _, w := range typed {
 		w = strings.TrimFunc(w, func(r rune) bool { return r != '$' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 		w = strings.TrimSuffix(strings.TrimSuffix(w, "'s"), "’s")
@@ -56,13 +62,20 @@ func Find(list []Company, question string) []Company {
 		}
 		if ticker, ok := CleanTicker(w); ok {
 			if i := slices.IndexFunc(list, func(c Company) bool { return c.Ticker == ticker }); i >= 0 {
-				add(list[i])
+				if clear && !certain {
+					certain, found = true, nil
+				}
+				if clear || !certain {
+					add(list[i])
+				}
 			}
 		}
 	}
-	if len(found) > 0 {
-		return found
+	if certain {
+		return found, true
 	}
+	tickers := found
+	found = nil
 
 	asked := nameWords(question)
 	noCapitals := !slices.ContainsFunc(asked[min(1, len(asked)):], func(w nameWord) bool { return w.capital })
@@ -83,7 +96,7 @@ func Find(list []Company, question string) []Company {
 				if n < longest || !startsWith(asked[at:], names[i]) {
 					continue
 				}
-				if n == 1 && (ordinary[form] || !asked[at].capital && !(noCapitals && i < bigEnough)) {
+				if n == 1 && (ordinary[form] || !asked[at].capital && (everyday[form] || !noCapitals || i >= bigEnough)) {
 					continue
 				}
 				if n > longest {
@@ -102,8 +115,20 @@ func Find(list []Company, question string) []Company {
 		}
 		at += max(longest, 1)
 	}
+	// Capitals can be a ticker or an abbreviation. A name that agrees settles it;
+	// one that doesn't means asking.
+	named := found
+	found = nil
+	for _, co := range tickers {
+		if slices.ContainsFunc(named, func(c Company) bool { return c.CIK == co.CIK }) {
+			add(co)
+		}
+	}
+	if len(found) == 0 {
+		found = append(tickers, named...)
+	}
 	if len(found) > 0 {
-		return found
+		return found, true
 	}
 
 	// "JPMorgan" for JPMorgan Chase: only the first word of a longer name.
@@ -116,7 +141,7 @@ func Find(list []Company, question string) []Company {
 			}
 		}
 	}
-	return found
+	return found, len(found) == 1
 }
 
 type nameWord struct {

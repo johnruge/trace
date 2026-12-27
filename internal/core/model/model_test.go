@@ -193,7 +193,8 @@ func TestWhenTheServerMisbehaves(t *testing.T) {
 		cost    int64 // -1: what was set aside stays
 	}{
 		{"busy, then fine", []answer{{code: 429, head: map[string]string{"Retry-After": "9"}}, {code: 503}, done}, "", 3, 3000},
-		{"always busy", []answer{{code: 500}}, "The model's server is too busy or down. Please ask again later.", 3, 0},
+		{"in-between timeout", []answer{{code: 504}}, "The model's server had a problem. Please ask again later.", 1, -1},
+		{"always busy", []answer{{code: 503}}, "The model's server is too busy or down. Please ask again later.", 3, 0},
 		{"wrong key", []answer{fail(401, "wrong key: "+key)}, "The model's server refused the key. Check MODEL_KEY.", 1, 0},
 		{"no money", []answer{fail(402, "")}, "The model's server says the account has no money left.", 1, 0},
 		{"wrong name", []answer{fail(404, "no model tester for "+key)}, "The model's server didn't accept the request. Check MODEL_URL and MODEL_NAME.", 1, 0},

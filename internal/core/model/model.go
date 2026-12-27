@@ -144,11 +144,17 @@ type reply struct {
 	} `json:"usage"`
 }
 
+// refused reports whether the server turned the call down without doing it. After
+// others, such as 504 from something in between, the model may have worked and
+// been paid, so what was set aside stays and the call isn't repeated.
+func refused(code int) bool { return code < 500 || code == http.StatusServiceUnavailable }
+
 // statusError is an answer other than 200. No connection at all counts as 502.
 type statusError struct {
 	code   int
 	detail string // from the server; only for the log
 	after  time.Duration
+	unsent bool // there was no connection
 }
 
 func (e *statusError) Error() string {
@@ -181,6 +187,8 @@ func (c *Client) ask(ctx context.Context, run int64, job string, messages []mess
 			return "", &runs.Problem{Message: "The model's server says the account has no money left.", Err: err}
 		case status.code != http.StatusTooManyRequests && status.code < 500:
 			return "", &runs.Problem{Message: "The model's server didn't accept the request. Check MODEL_URL and MODEL_NAME.", Err: err}
+		case !refused(status.code) && !status.unsent:
+			return "", &runs.Problem{Message: "The model's server had a problem. Please ask again later.", Err: err}
 		case attempt >= maxAttempts:
 			return "", &runs.Problem{Message: "The model's server is too busy or down. Please ask again later.", Err: err}
 		}
@@ -218,7 +226,7 @@ func (c *Client) once(ctx context.Context, run int64, job string, messages []mes
 	var dial *net.OpError
 	if errors.As(err, &dial) && dial.Op == "dial" {
 		c.settle(ctx, call, 0, nil, nil, time.Since(start)) // nothing was sent
-		return "", &statusError{code: http.StatusBadGateway, detail: err.Error()}
+		return "", &statusError{code: http.StatusBadGateway, detail: err.Error(), unsent: true}
 	}
 	if err != nil {
 		return "", err // what was reserved stays: the call may have been paid for
@@ -227,9 +235,11 @@ func (c *Client) once(ctx context.Context, run int64, job string, messages []mes
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
 	took := time.Since(start)
 	if res.StatusCode != http.StatusOK {
-		c.settle(ctx, call, 0, nil, nil, took)
+		if refused(res.StatusCode) {
+			c.settle(ctx, call, 0, nil, nil, took)
+		}
 		after, _ := strconv.Atoi(res.Header.Get("Retry-After"))
-		return "", &statusError{res.StatusCode, c.detail(res.StatusCode, raw), time.Duration(min(max(after, 0), 60)) * time.Second}
+		return "", &statusError{code: res.StatusCode, detail: c.detail(res.StatusCode, raw), after: time.Duration(min(max(after, 0), 60)) * time.Second}
 	}
 	if err != nil {
 		return "", err

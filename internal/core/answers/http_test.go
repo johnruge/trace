@@ -31,6 +31,7 @@ func TestAsking(t *testing.T) {
 	for _, bad := range []string{question("  "), question(strings.Repeat("é", 501)), `{"question":"a\u0000b"}`} {
 		call("POST", "/api/runs", bad, 422, "bad_question")
 	}
+	call("POST", "/api/runs", `{"question":"Why?","about":"`+strings.Repeat("x", 21)+`"}`, 422, "bad_question")
 	call("POST", "/api/runs", "nonsense", 400, "bad_request")
 	call("POST", "/api/runs", question(" Why did DEMO fall? "), 201, `{"id":1}`)
 	call("GET", "/api/runs/1/answer", "", 404, "not_found")

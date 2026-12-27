@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, type EarlierRun, type LookupResult, type RunStatus, api, isOver } from "./api.ts";
+import { ApiError, type EarlierRun, type LookupResult, type Origin, type RunStatus, api, isOver } from "./api.ts";
 import { DocumentPane } from "./DocumentPane.tsx";
 import { describe, documentLabel, formatDate, formatTime, isTicker } from "./format.ts";
 import { RunView } from "./RunView.tsx";
@@ -7,7 +7,7 @@ import { RunView } from "./RunView.tsx";
 // A ticker is looked up right away. A question becomes a run, which the server
 // works on and keeps.
 type Turn = { id: number; question: string } & (
-  | { state: "run"; run: number; status: RunStatus }
+  | { state: "run"; run: number; status: RunStatus; from: Origin }
   | { state: "working" }
   | { state: "done"; result: LookupResult }
   | { state: "failed"; code: string; message: string }
@@ -22,10 +22,18 @@ async function loadConversation(run: number): Promise<Turn[]> {
   const turns: Turn[] = [];
   for (let id: number | null = run; id !== null && turns.length < 20; ) {
     const p = await api.run(id);
-    turns.unshift({ id: -p.id, question: p.question, state: "run", run: p.id, status: p.status });
+    turns.unshift({ id: -p.id, question: p.question, state: "run", run: p.id, status: p.status, from: { follows: p.follows, about: p.about } });
     id = p.follows;
   }
   return turns;
+}
+
+// originOf is what a new question refers to: the filings just looked up, or the
+// last answer.
+function originOf(turns: Turn[]): Origin {
+  const t = turns.findLast((t) => t.state === "done" || (t.state === "run" && t.status === "done"));
+  if (t?.state === "done") return { follows: null, about: `$${t.result.company.ticker}` };
+  return { follows: t?.state === "run" ? t.run : null, about: null };
 }
 
 type Open = { id: number; start?: number; end?: number };
@@ -39,7 +47,9 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
   const running = useRef<AbortController | null>(null);
   const latest = useRef<HTMLElement>(null);
   const last = turns.at(-1);
-  const busy = last?.state === "working" || (last?.state === "run" && !isOver(last.status));
+  const [loading, setLoading] = useState(false);
+  const [trouble, setTrouble] = useState<{ run: number; message: string } | null>(null);
+  const busy = loading || last?.state === "working" || (last?.state === "run" && !isOver(last.status));
 
   useEffect(() => {
     // Show the start of the newest answer. Braces matter: newer browsers return a
@@ -57,12 +67,18 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
   }, [turns.length]);
 
   async function open(run: number) {
+    setLoading(true); // nothing can be asked meanwhile, or it would be replaced
+    setTrouble(null);
     try {
       setTurns(await loadConversation(run));
       setAddress(run);
     } catch (err) {
-      if ((err as ApiError).code === "login_required") onLoggedOut();
-      else setAddress(0);
+      const e = err as ApiError;
+      if (e.code === "login_required") return onLoggedOut();
+      if (e.code === "not_found") setAddress(0);
+      else setTrouble({ run, message: e.message });
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -70,6 +86,7 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
     running.current?.abort();
     setTurns([]);
     setOpenDoc(null);
+    setTrouble(null);
     setAddress(0);
   }
 
@@ -79,20 +96,19 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
     await api.stop(last.run).catch(console.error);
   }
 
-  async function ask(question: string) {
+  async function ask(question: string, from: Origin = originOf(turns)) {
     if (busy || question.trim() === "") return;
     const id = Date.now();
     const update = (t: Turn) => setTurns((all) => all.map((old) => (old.id === id ? t : old)));
     const stop = new AbortController();
     running.current = stop;
-    // A follow-up needs an answer to refer to.
-    const follows = turns.findLast((t) => t.state === "run" && t.status === "done");
+    setTrouble(null);
     setTurns((all) => [...all, { id, question, state: "working" }]);
     setDraft("");
     try {
       if (!isTicker(question)) {
-        const run = (await api.ask(question, follows?.state === "run" ? follows.run : null)).id;
-        update({ id, question, state: "run", run, status: "queued" });
+        const run = (await api.ask(question, from)).id;
+        update({ id, question, state: "run", run, status: "queued", from });
         return setAddress(run);
       }
       update({ id, question, state: "done", result: await api.lookup(question, stop.signal) });
@@ -133,7 +149,14 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
               This is the demo. The company and its filings are invented, and a script answers instead of an AI model.
             </p>
           )}
-          {turns.length === 0 && (
+          {trouble && (
+            <div className="problem">
+              <p>{trouble.message}</p>
+              <button onClick={() => open(trouble.run)}>Try again</button>
+            </div>
+          )}
+          {loading && <p className="working">Opening…</p>}
+          {turns.length === 0 && !loading && !trouble && (
             <section className="welcome">
               <h1>What do you want to know?</h1>
               <p>
@@ -168,7 +191,7 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
                     openPlace={openDoc?.start !== undefined && openDoc.end !== undefined ? { id: openDoc.id, start: openDoc.start, end: openDoc.end } : null}
                     onOpen={setOpenDoc}
                     onEnd={(status) => setTurns((all) => all.map((o) => (o.id === t.id && o.state === "run" ? { ...o, status } : o)))}
-                    onAgain={busy ? undefined : () => ask(t.question)}
+                    onAgain={busy ? undefined : () => ask(t.question, t.from)}
                     onLoggedOut={onLoggedOut}
                   />
                 )}
@@ -199,10 +222,10 @@ export function Chat({ onLoggedOut }: { onLoggedOut: () => void }) {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
           />
-          {busy ? (
+          {busy && !loading ? (
             <button type="button" onClick={stopWork}>Stop</button>
           ) : (
-            <button className="primary" disabled={draft.trim() === ""}>Send</button>
+            <button className="primary" disabled={loading || draft.trim() === ""}>Send</button>
           )}
         </form>
       </div>

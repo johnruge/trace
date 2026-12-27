@@ -113,7 +113,7 @@ func work(t *testing.T, db *pgxpool.Pool, f *fake) {
 
 func add(t *testing.T, db *pgxpool.Pool, question string, follows *int64) int64 {
 	t.Helper()
-	id, err := runs.Add(t.Context(), db, question, follows)
+	id, err := runs.Add(t.Context(), db, question, follows, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,5 +241,21 @@ func TestBrief(t *testing.T) {
 		if got := brief(in); got != want {
 			t.Errorf("%q became %q", in, got)
 		}
+	}
+}
+
+func TestWhatThePageShowedComesBeforeEarlierQuestions(t *testing.T) {
+	t.Parallel()
+	db := storetest.New(t)
+	first := add(t, db, "q1", nil)
+	work(t, db, &fake{})
+	about := "$DEMO"
+	if _, err := runs.Add(t.Context(), db, "q2", &first, &about); err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{}
+	work(t, db, f)
+	if want := []string{"q2", "$DEMO", "q1"}; !reflect.DeepEqual(f.questions, want) {
+		t.Errorf("prepared with %q, want %q", f.questions, want)
 	}
 }

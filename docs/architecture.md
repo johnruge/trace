@@ -38,7 +38,7 @@ text. Later, quotes will be checked against that saved text.
 2. The worker takes it. It is the same program in its own container, started with
    `server worker`. Nothing can connect to it, and only it has the model's key.
 3. Rules, not the model, find the company from a ticker or name in the question,
-   or in the question before it. If that isn't clear, the run ends by asking.
+   in the filings just looked up, or in the question before it. If that isn't clear, the run ends by asking.
 4. It saves the company's newest filings, then runs the agent, one step at a time.
 5. The page asks how the run is going every second and a half, then gets the answer.
    The run's number is in the page's address, so a refresh shows it again.
@@ -65,7 +65,7 @@ takes it. The code is in `internal/core/runs`.
   for the page; the details go only to the log.
 
 `internal/core/answers` joins the agent to this queue. Every model call and
-lookup is a step, so a restart never pays for the same call twice. A lookup saves
+lookup is a step, so a restart pays again only for a call that was cut off. A lookup saves
 which sources it found and what the model was shown, not the sources' text, which
 is loaded again when needed. The answer is saved once and can't be changed: each
 claim with its quotes and where they are, and each removed claim with the reason.
@@ -96,7 +96,7 @@ then can't be updated, it swaps back. CI restores a backup on every pull
 request. Running it on a schedule and copying files to another machine are
 planned.
 
-## Checking a claim (planned, phase 4)
+## Checking a claim
 
 ```mermaid
 flowchart LR

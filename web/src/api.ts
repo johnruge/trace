@@ -43,6 +43,7 @@ export type Progress = {
   status: RunStatus;
   problem: string | null; // why it failed
   follows: number | null; // the question this one follows up
+  about: string | null; // what the page was showing, such as $AAPL
   steps: { name: string; saved_at: string }[];
 };
 
@@ -55,6 +56,9 @@ export type Answer = {
   claims: { text: string; quotes: Quote[] }[];
   removed: { text: string; problem: string }[];
 };
+
+// What a question refers back to.
+export type Origin = { follows: number | null; about: string | null };
 
 export type EarlierRun = { id: number; question: string; status: RunStatus; follows: number | null };
 
@@ -100,7 +104,7 @@ export const api = {
   lookup: (query: string, signal: AbortSignal) => call<LookupResult>("POST", "/api/filings/lookup", { query }, signal),
   model: () => call<{ name: string; standIn: boolean }>("GET", "/api/model"),
   runs: () => call<{ runs: EarlierRun[] }>("GET", "/api/runs"),
-  ask: (question: string, follows: number | null) => call<{ id: number }>("POST", "/api/runs", { question, follows }),
+  ask: (question: string, from: Origin) => call<{ id: number }>("POST", "/api/runs", { question, ...from }),
   run: (id: number, signal?: AbortSignal) => call<Progress>("GET", `/api/runs/${id}`, undefined, signal),
   answer: (id: number, signal?: AbortSignal) => call<Answer>("GET", `/api/runs/${id}/answer`, undefined, signal),
   stop: (id: number) => call<void>("POST", `/api/runs/${id}/stop`),
