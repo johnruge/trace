@@ -196,3 +196,9 @@ func startsWith(asked, name []nameWord) bool {
 	}
 	return true
 }
+
+// Index finds companies in the SEC's list.
+type Index struct{}
+
+// NewIndex prepares a list, which has the largest companies first.
+func NewIndex(list []Company) *Index { return &Index{} }
