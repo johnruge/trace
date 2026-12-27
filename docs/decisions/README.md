@@ -48,3 +48,12 @@ price it can explain. The SEC's filing list has a time for each filing, but
 found it hours off for some companies, by an amount that changes. So we read
 "Accepted" on the filing's page, which is in New York time. The cost: one more
 request for each new 10-Q and 10-K. **Reconsider** if the SEC fixes the list.
+
+## 10. A filing can only explain the next close after it
+A day's move runs from the previous close to that day's close, so only filings
+accepted between the two are considered. Trading days come from the prices
+themselves, which saves keeping a holiday calendar. The closing time is a rule:
+4 pm, or 1 pm on [the three short days](https://www.nyse.com/markets/hours-calendars).
+The cost: an 8-K can arrive days after the news it reports, and is then matched
+to a later day than the one the news moved. **Reconsider** when news with its own
+times is added in phase 6, or if the exchanges change their hours.

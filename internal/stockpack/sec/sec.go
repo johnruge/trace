@@ -236,8 +236,9 @@ func readable(name string) bool {
 
 type indexRow struct{ name, kind string }
 
-// The filing page shows New York time without saying so.
-var newYork = func() *time.Location {
+// NewYork is the time zone of the stock market, and of the times on the SEC's
+// filing pages, which show it without saying so.
+var NewYork = func() *time.Location {
 	loc, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		panic(err) // can't happen: the zone is built into the program
@@ -296,7 +297,7 @@ func parseIndex(page []byte) ([]indexRow, time.Time, error) {
 		// Better to fail than to quietly save an 8-K without its press release.
 		return nil, time.Time{}, errors.New("the filing page has an unexpected layout")
 	}
-	at, err := time.ParseInLocation(time.DateTime, accepted, newYork)
+	at, err := time.ParseInLocation(time.DateTime, accepted, NewYork)
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("accepted time: %w", err)
 	}
