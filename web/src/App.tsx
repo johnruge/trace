@@ -28,6 +28,7 @@ export function App() {
         <nav aria-label="Site">
           <Link href="/about" aria-current={page.name === "about" ? "page" : undefined}>About</Link>
           <Link href="/agents" aria-current={page.name === "agents" ? "page" : undefined}>For agents</Link>
+          <a href="https://github.com/johnruge">GitHub</a>
         </nav>
       </header>
       <main ref={main} tabIndex={-1} className={page.name}>

@@ -17,7 +17,7 @@ body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }
 #root { flex: 1; display: flex; flex-direction: column; }
 
 /* The top bar on every page. */
-.top { width: 100%; max-width: var(--wide); margin: 0 auto; padding: 1.5rem 1.25rem 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 2rem; }
+.top { width: 100%; max-width: var(--wide); margin: 0 auto; padding: 1.5rem 1.25rem 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem 2rem; }
 .brand { font-size: 1.5rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.03em; text-decoration: none; }
 .top nav { display: flex; gap: 1.5rem; }
 .top nav a { color: var(--muted); text-decoration: none; }
@@ -29,6 +29,7 @@ main { flex: 1; width: 100%; max-width: var(--wide); margin: 0 auto; padding: 3r
 main:is(.about, .agents, .missing) > * { max-width: 46rem; }
 .intro { margin-bottom: 1.5rem; }
 .intro h1 { font-size: 1.25rem; margin-bottom: 0.25rem; }
+.intro p { max-width: 60rem; color: var(--muted); text-wrap: balance; }
 main:focus { outline: none; }
 
 h1, h2 { font-size: 1rem; font-weight: 600; line-height: 1.5; margin: 0 0 0.75rem; }
@@ -70,6 +71,8 @@ input:focus { outline: none; border-bottom-color: var(--ink); box-shadow: 0 1px 
 input::placeholder { color: var(--muted); opacity: 1; }
 .ask { display: flex; align-items: baseline; gap: 1.5rem; }
 .ask input:not(.unseen) { flex: 1; min-width: 0; }
+/* As large as the question beside it. */
+.ask button { font-size: 1rem; letter-spacing: normal; text-transform: none; }
 
 .reading { margin: 1rem 0 0; font-size: 0.75rem; }
 .reading div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); padding: 0.1rem 0; }
@@ -110,7 +113,7 @@ mark:focus { outline: none; }
 .copy code { flex: 1 1 16rem; min-width: 0; padding: 0.5rem 0.75rem; background: #f6f6f6; font: inherit; font-size: 0.8125rem; }
 
 footer { width: 100%; max-width: var(--wide); margin: 0 auto; padding: 1.5rem 1.25rem; color: var(--muted); font-size: 0.6875rem; }
-footer p { margin: 0; padding-top: 1rem; border-top: 1px solid var(--hair); }
+footer p { margin: 0; padding-top: 1rem; border-top: 1px solid var(--hair); text-align: center; }
 
 /* What is in the page before React draws. The delay stops it flashing. */
 .fallback { animation: appear 0s 1.5s both; }
@@ -133,5 +136,6 @@ noscript .fallback { max-width: var(--wide); margin: 0 auto; padding: 0 1.25rem 
 @media (max-width: 40rem) {
   main { padding-top: 2rem; }
   /* Below 16px, iPhones zoom in when an input is tapped. */
-  input:not(.unseen) { font-size: 16px; }
+  input:not(.unseen), .ask button { font-size: 16px; }
+  .ask { gap: 1rem; }
 }
