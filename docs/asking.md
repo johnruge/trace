@@ -33,6 +33,15 @@ isn't needed, because each figure comes with the one from a year before.
 
 "In 2024" means *filed* in 2024 for events, such as a new CEO. For figures and
 reports it means *about* 2024, even if filed in 2025.
+
+**"Q1" is the company's own first quarter**, the one it calls that in its reports. Many
+companies start their year in another month: Apple's Q1 2026 ended in December 2025.
+"2025" is its own year in the same way. Without a year, "Q1" is the newest one reported.
+The answer shows the exact days. If the calendar has a different Q1, it says so and
+offers a link to it, or you can write `calendar Q1 2026`. Months, dates and words such
+as "this year" always follow the calendar. So do events: `Apple dividend Q1 2026` looks
+for news filed from January to March.
+
 "Quarter ended June 30, 2024" means the report about that quarter. Figures are always
 looked up by the time they cover, never by when they were filed.
 

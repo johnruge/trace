@@ -265,7 +265,7 @@ func TestFilters(t *testing.T) {
 		{"Tesla 8-K risks", Given{Form: "10-Q/A"}, "TSLA risks 10-Q"},
 		{"Tesla layoffs in 2020", Given{From: "2024-01-01", To: "2024-06-30"}, "TSLA layoffs (filed from Jan 1, 2024 to Jun 30, 2024)"},
 		{"Tesla layoffs", Given{To: "2024-06-30"}, "TSLA layoffs (filed up to Jun 30, 2024)"},
-		{"Tesla revenue", Given{From: "2024-01-01", To: "2024-12-31"}, "TSLA =revenue (covers 2024)"},
+		{"Tesla revenue", Given{From: "2024-01-01", To: "2024-12-31"}, "TSLA =revenue (covers calendar 2024)"},
 		{"Tesla", Given{From: "2027-01-01"}, "TSLA future"},
 		{"Tesla", Given{Form: "S-1"}, "bad_filter"},
 		{"Tesla", Given{From: "last week"}, "bad_filter"},

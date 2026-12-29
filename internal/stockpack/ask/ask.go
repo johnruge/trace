@@ -546,6 +546,20 @@ func (q *Question) about(co sec.Company) Suggestion {
 	return Suggestion{Label: co.Name + " (" + co.Ticker + ")", Q: strings.Join(parts, " ")}
 }
 
+// Instead is the same question about the calendar's quarter of that name, or about
+// another of the company's own years. ok is false if words would be lost.
+func (q Question) Instead(year, quarter int) (_ Suggestion, ok bool) {
+	if q.Company == nil || len(q.Words) > 0 || q.Period == nil || year == 0 {
+		return Suggestion{}, false
+	}
+	p := &Period{Basis: "covers", Year: year, Quarter: quarter}
+	p.setYear(quarter == 0, quarter != 0)
+	q.Period = p
+	return Suggestion{Label: upperFirst(p.yearName()), Q: q.about(*q.Company).Q}, true
+}
+
+func upperFirst(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+
 func (q *Question) suggest(companies []sec.Company) {
 	for _, co := range companies[:min(4, len(companies))] {
 		q.Suggestions = append(q.Suggestions, q.about(co))

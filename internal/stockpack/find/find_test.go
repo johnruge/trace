@@ -331,14 +331,18 @@ func TestAFiscalYearWaitsForItsDates(t *testing.T) {
 		}
 		return 0
 	}})
-	const q = "DEMO risks fiscal 2025"
-	r, err := s.Find(t.Context(), anyone, Asked{Q: q}, 300*time.Millisecond)
-	if err != nil || r.Status != Fetching || len(r.Results) != 0 || strings.Contains(r.Note, "ordinary dates") {
-		t.Errorf("while waiting: %s, %d results, %q, %v", r.Status, len(r.Results), r.Note, err)
+	questions := []string{"DEMO risks fiscal 2025", "DEMO 10-K 2025"} // the second only lists reports
+	for _, q := range questions {
+		r, err := s.Find(t.Context(), anyone, Asked{Q: q}, 300*time.Millisecond)
+		if err != nil || r.Status != Fetching || len(r.Results) != 0 || strings.Contains(r.Note, "ordinary dates") {
+			t.Errorf("%s, while waiting: %s, %d results, %q, %v", q, r.Status, len(r.Results), r.Note, err)
+		}
 	}
 	close(open)
-	if r = search(t, s, q); r.Status == Fetching || len(r.Results) == 0 || strings.Contains(r.Note, "ordinary dates") {
-		t.Errorf("asked again: %s, %d results, %q", r.Status, len(r.Results), r.Note)
+	for _, q := range questions {
+		if r := search(t, s, q); r.Status == Fetching || len(r.Results) == 0 || strings.Contains(r.Note, "ordinary dates") {
+			t.Errorf("%s, asked again: %s, %d results, %q", q, r.Status, len(r.Results), r.Note)
+		}
 	}
 }
 
