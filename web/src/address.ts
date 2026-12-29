@@ -8,6 +8,7 @@ export type Page =
   | { name: "document"; id: number | null; range: Range | null; badRange: boolean; q: string; view: "filing" | "text" }
   | { name: "account" }
   | { name: "about" }
+  | { name: "agents" }
   | { name: "missing" };
 
 export function readAddress(path: string, search: string): Page {
@@ -17,6 +18,7 @@ export function readAddress(path: string, search: string): Page {
   if (clean === "/") return { name: "find", q };
   if (clean === "/account") return { name: "account" };
   if (clean === "/about") return { name: "about" };
+  if (clean === "/agents") return { name: "agents" };
   if (clean.startsWith("/documents/")) {
     const id = wholeNumber(clean.slice("/documents/".length));
     const start = wholeNumber(params.get("start"));

@@ -47,35 +47,39 @@ export function FindPage({ q, account }: { q: string; account: AccountState }) {
 
   return (
     <>
-      <h1 className="unseen">Search SEC filings</h1>
+      <div className="intro">
+        <h1>See what a company reported, in its own filings.</h1>
+        <p className="small">
+          Every number and quote links to its place in an SEC filing. No AI, no account needed. <Link href="/agents">Connect your agent →</Link>
+        </p>
+      </div>
       {/* The action makes this work as an ordinary form too. */}
       <form role="search" action="/" method="get" onSubmit={submit}>
         <label className="unseen" htmlFor="q">Question about a company's SEC filings</label>
-        <input
-          ref={input}
-          id="q"
-          name="q"
-          type="text"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="microsoft earnings last quarter"
-          maxLength={300}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          enterKeyHint="search"
-        />
+        <div className="ask">
+          <input
+            ref={input}
+            id="q"
+            name="q"
+            type="text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="microsoft earnings last quarter"
+            maxLength={300}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="search"
+          />
+          <button>Find</button>
+          {q && <Link className="small clear" href="/">Clear</Link>}
+        </div>
         {reading && <Reading understood={reading.understood} old={reading.old} />}
-        <button className="find">Find</button>
-        {q && <Link className="small clear" href="/">Clear</Link>}
       </form>
       {search ? (
         <Results q={q} search={search} searchAgain={searchAgain} />
       ) : (
-        <>
-          <p className="small">What a company reported and officially announced, from its SEC filings. No AI, no account needed.</p>
-          {!text && <Recent account={account} />}
-        </>
+        !text && <Recent account={account} />
       )}
     </>
   );

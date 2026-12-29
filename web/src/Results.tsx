@@ -53,11 +53,9 @@ function Found({ q, reply }: { q: string; reply: Reply }) {
           {results.map((result, i) => (
             // More results can arrive above one whose quote is open.
             <li key={result.documentId ? `${result.documentId} ${result.startByte}` : `${result.kind} ${i}`}>
-              <article>
-                {result.kind === "figure" && result.figure
-                  ? <FigureResult q={q} figure={result.figure} announcement={result.announcement} />
-                  : <FilingResult q={q} result={result} />}
-              </article>
+              {result.kind === "figure" && result.figure
+                ? <FigureResult q={q} figure={result.figure} announcement={result.announcement} />
+                : <FilingResult q={q} result={result} />}
             </li>
           ))}
         </ol>
@@ -105,22 +103,27 @@ function FilingResult({ q, result }: { q: string; result: Result }) {
     : "";
   const exhibit = result.documentType?.startsWith("EX-") && `Exhibit ${result.documentType.slice(3)}`;
   const why = result.kind === "passage" && result.why ? `Matched: ${result.why}` : result.why;
-  const details = [exhibit, result.section, about, why].filter(Boolean).join(" · ");
+  const details = [exhibit, result.section, about, why].filter((detail): detail is string => !!detail);
 
   return (
-    <>
-      <h2>{form} · {describe(form, result.items ?? [], result.amended)}{filed && ` · ${filed}`}</h2>
-      {result.outsidePeriod && <p className="small">Outside the time you asked about.</p>}
-      {result.text && <Quote text={result.text} whole={result.whole} />}
-      {result.fromTable && <p className="small">From a table, so columns may be misleading. Check the original.</p>}
-      {details && <p className="small">{details}</p>}
-      <p className="links">
-        {result.documentId && (
-          <Link href={documentAddress(result.documentId, range, q)} aria-label={`${open}: ${form} ${filed}`}>{open}</Link>
-        )}
-        {source && <SecLink href={source}>sec.gov</SecLink>}
-      </p>
-    </>
+    <article className="filing">
+      <div>
+        <h2>{form} · {describe(form, result.items ?? [], result.amended)}</h2>
+        {filed && <p>{filed.charAt(0).toUpperCase() + filed.slice(1)}</p>}
+        {result.outsidePeriod && <p className="small">Outside the time you asked about.</p>}
+        {details.map((detail) => <p key={detail} className="small">{detail}</p>)}
+      </div>
+      <div>
+        {result.text && <Quote text={result.text} whole={result.whole} />}
+        {result.fromTable && <p className="small">From a table, so columns may be misleading. Check the original.</p>}
+        <p className="links">
+          {result.documentId && (
+            <Link href={documentAddress(result.documentId, range, q)} aria-label={`${open}: ${form} ${filed}`}>{open}</Link>
+          )}
+          {source && <SecLink href={source}>sec.gov</SecLink>}
+        </p>
+      </div>
+    </article>
   );
 }
 
@@ -131,22 +134,26 @@ function FigureResult({ q, figure, announcement }: { q: string; figure: Figure; 
   const quarter = [fiscal && `Company's year: ${fiscal}`, calendar && `Calendar: ${calendar}`].filter(Boolean).join(" · ");
 
   return (
-    <>
-      <h2>{figure.label}</h2>
-      <p className="value" title={exact}>{big}</p>
-      {big !== exact && <p className="small">Exactly {exact}</p>}
-      {before && (
-        <p>{before.change ? `${before.change} from ` : "A year earlier: "}{formatFigure(before.value, figure.unit).big}{before.change && " a year earlier"}</p>
-      )}
-      <p>{start ? `${formatDate(start)} to ${formatDate(end)}` : `On ${formatDate(end)}`}</p>
-      {quarter && <p className="small">{quarter}</p>}
-      {figure.basis === "calculated" && <p className="small">Calculated by Trace{figure.formula && `: ${figure.formula}`}</p>}
-      {figure.basis === "announced" && <p className="small">Read from the results announcement. It isn't in the data from a 10-Q or 10-K.</p>}
-      {figure.revised && (
-        <p className="small">
-          Revised.{figure.originalValue && ` First reported as ${formatFigure(figure.originalValue, figure.unit).big}.`}
-        </p>
-      )}
+    <article className="figure">
+      <div>
+        <h2>{figure.label}</h2>
+        <p className="value" title={exact}>{big}</p>
+        {big !== exact && <p className="small">Exactly {exact}</p>}
+      </div>
+      <div>
+        {before && (
+          <p>{before.change ? `${before.change} from ` : "A year earlier: "}{formatFigure(before.value, figure.unit).big}{before.change && " a year earlier"}</p>
+        )}
+        <p>{start ? `${formatDate(start)} to ${formatDate(end)}` : `On ${formatDate(end)}`}</p>
+        {quarter && <p className="small">{quarter}</p>}
+        {figure.basis === "calculated" && <p className="small">Calculated by Trace{figure.formula && `: ${figure.formula}`}</p>}
+        {figure.basis === "announced" && <p className="small">Read from the results announcement. It isn't in the data from a 10-Q or 10-K.</p>}
+        {figure.revised && (
+          <p className="small">
+            Revised.{figure.originalValue && ` First reported as ${formatFigure(figure.originalValue, figure.unit).big}.`}
+          </p>
+        )}
+      </div>
       <p className="links">
         {(figure.sources ?? []).map((s, i) => {
           const link = secLink(s.sourceUrl);
@@ -158,6 +165,6 @@ function FigureResult({ q, figure, announcement }: { q: string; figure: Figure; 
           </Link>
         )}
       </p>
-    </>
+    </article>
   );
 }
