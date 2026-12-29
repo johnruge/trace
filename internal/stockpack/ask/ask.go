@@ -91,8 +91,8 @@ var (
 		`|\bprice target\b|\b(under|over)valued\b|\b(do|would) you recommend\b` +
 		`|\bwill (\w+ )?(\| ?|it |they )?((the |its )?(stocks?|shares?|share price|stock price) )?((go (up|down)|crash|moon|rally)\b|(rise|fall|recover|double)( (by|to|in|next|again|today|tomorrow|this|after|before|soon|more|further)\b|\W*$))`)
 	unsupportedRE = regexp.MustCompile(`\b(def ?14a|proxy statements?|form [345]|s-[134]|form s-?[134]|424b\d?|20-?f|40-?f|6-k|form 6k|13-?[dfg]|11-k|form sd` +
-		`|insider (buy|sell|trad|transaction)\w*|nt 10-?[kq]|prospectus|transcripts?|earnings call)\b`)
-	transcriptRE = regexp.MustCompile(`\b(transcripts?|earnings call)\b`)
+		`|insider (buy|sell|trad|transaction)\w*|nt 10-?[kq]|prospectus|transcripts?|earnings calls?)\b`)
+	transcriptRE = regexp.MustCompile(`\b(transcripts?|earnings calls?)\b`)
 	priceRE      = regexp.MustCompile(`\b((share|stock) ?prices?|price of (the )?(stock|share)|market (cap|capitali[sz]ation|value)|p/e( ratio)?|pe ratio|trading at|(stock|share|price) (chart|quote|history)|52.week (high|low)|how much (is|are) (\S+ ){1,2}(stocks?|shares?))\b|\bprice of \||\bpe\W*$`)
 	everyoneRE   = regexp.MustCompile(`\b(which|what|all|any|every|list) (public )?(company|companies|stocks|firms)\b|\bcompanies (that|with|which)\b|\b(biggest|largest|top)( \d+)? (companies|stocks|firms)\b`)
 
@@ -196,6 +196,7 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 	}
 	strong := ix.Strong(t.typed)
 	take(strong)
+	q.mend(t, ix)
 	rest := cutRE.ReplaceAllString(string(t.low), "|") // everything, with | for each company
 
 	refusal := ""

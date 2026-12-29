@@ -346,7 +346,7 @@ func (ix *Index) Guess(q, left string) (found []Match) {
 			continue
 		}
 		for _, n := range ix.starts {
-			if oneMistake(w.text, n.words[0]) {
+			if OneMistake(w.text, n.words[0]) {
 				found = append(found, ix.match(left, words, i, 1, n))
 			}
 		}
@@ -479,9 +479,9 @@ func shared(asked []nameWord, name []string) int {
 	return n
 }
 
-// oneMistake reports whether one letter was added, missed or changed, or two
+// OneMistake reports whether one letter was added, missed or changed, or two
 // neighbours were swapped.
-func oneMistake(a, b string) bool {
+func OneMistake(a, b string) bool {
 	if len(a) > len(b) {
 		a, b = b, a
 	}
