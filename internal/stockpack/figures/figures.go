@@ -4,6 +4,7 @@ package figures
 
 import (
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -17,11 +18,20 @@ type Figure struct {
 	Value         string   `json:"value"`
 	Unit          string   `json:"unit"` // USD, USD/shares or shares; another currency by its code
 	Period        Span     `json:"period"`
-	Basis         string   `json:"basis"`             // reported or calculated
+	Basis         string   `json:"basis"`             // reported, calculated, or announced: read from the results announcement, because it isn't in the data from a 10-Q or 10-K
 	Formula       string   `json:"formula,omitempty"` // for a calculated figure
 	Revised       bool     `json:"revised,omitempty"`
 	OriginalValue string   `json:"originalValue,omitempty"`
 	Sources       []Source `json:"sources"`
+	Before        *Before  `json:"before,omitempty"` // the same time a year earlier
+}
+
+// Before is a figure's value a year earlier, by the same tag, so that nobody has
+// to ask twice to see if it rose.
+type Before struct {
+	Value  string `json:"value"`
+	End    string `json:"end"`
+	Change string `json:"change,omitempty"` // such as +18.8%; missing if either is zero or a loss
 }
 
 type Span struct {
@@ -50,9 +60,12 @@ type Wanted struct {
 
 type Answer struct {
 	Figures     []Figure
-	Note        string // why there is none, or what to be careful about
-	Newest      string // the end of the newest reported period, YYYY-MM-DD
-	NewestFiled string // when that report was filed
+	Notes       []string // what to be careful about
+	Why         string   // why there is no figure at all
+	Note        string   // both, as one text
+	Newest      string   // the end of the newest reported period, YYYY-MM-DD
+	NewestFiled string   // when that report was filed
+	Untagged    bool     // the company never tags this figure, as banks have no operating income
 }
 
 const (
@@ -64,10 +77,10 @@ const (
 func (f *Facts) Answer(metric string, w Wanted, now time.Time) Answer {
 	m, ok := metricByID(metric)
 	if !ok {
-		return Answer{Note: "Trace doesn't know this figure."}
+		return none("Trace doesn't know this figure.")
 	}
 	if f.newest < 0 {
-		return Answer{Note: "The SEC's data has no quarterly or annual periods for this company."}
+		return none("The SEC's data has no quarterly or annual periods for this company.")
 	}
 	newest := f.filings[f.newest]
 	a := Answer{Newest: newest.own.String(), NewestFiled: newest.Filed}
@@ -81,6 +94,9 @@ func (f *Facts) Answer(metric string, w Wanted, now time.Time) Answer {
 			missing = append(missing, p)
 			continue
 		}
+		if !several {
+			fig.Before = f.before(m, p, fig)
+		}
 		a.Figures = append(a.Figures, fig)
 		if m.id == "revenue" {
 			also, note := f.otherRevenue(m, p, fig)
@@ -93,19 +109,48 @@ func (f *Facts) Answer(metric string, w Wanted, now time.Time) Answer {
 			}
 		}
 	}
-	if len(missing) > 0 {
+	switch {
+	case len(missing) > 0 && len(a.Figures) == 0:
+		a.Untagged, a.Why = !f.reports(m, missing[0]), f.whyMissing(m, missing[0])
+	case len(missing) > 0:
 		notes = append(notes, f.whyMissing(m, missing[0]))
+	case len(a.Figures) == 0:
+		a.Why, notes = strings.Join(notes, " "), nil
 	}
 	if len(missing) > 1 {
 		var ends []string
 		for _, p := range missing[1:] {
 			ends = append(ends, p.end.words())
 		}
-		notes = append(notes, "It is also missing for the periods that ended "+strings.Join(ends, ", ")+".")
+		notes = append(notes, m.label+" is also missing for the periods that ended "+strings.Join(ends, ", ")+".")
 	}
 	notes = append(notes, cautions(m, w, a.Figures)...)
-	a.Note = strings.Join(notes, " ")
+	a.Notes = notes
+	a.Note = strings.TrimSpace(strings.Join(notes, " ") + " " + a.Why)
 	return a
+}
+
+func none(why string) Answer { return Answer{Why: why, Note: why} }
+
+// NewestFiled is when the newest report with figures was filed, YYYY-MM-DD.
+func (f *Facts) NewestFiled() string {
+	if f.newest < 0 {
+		return ""
+	}
+	return f.filings[f.newest].Filed
+}
+
+// QuarterFor is the one quarter that was asked for, if it is one.
+func (f *Facts) QuarterFor(w Wanted, now time.Time) (Quarter, bool) {
+	m, _ := metricByID("net_income")
+	if f.newest < 0 {
+		return Quarter{}, false
+	}
+	periods, _ := f.choose(m, w, dayOf(now))
+	if len(periods) != 1 || periods[0].quarter <= 0 {
+		return Quarter{}, false
+	}
+	return f.QuarterEnding(periods[0].end.String())
 }
 
 // choose turns the time asked about into periods, with notes about any it can't find.
@@ -321,6 +366,12 @@ func (f *Facts) latestName(quarter int, naming func(period) (int, int)) (year, n
 	return year, newest, ok
 }
 
+// IsLater reports whether the time asked about comes after every report.
+func (f *Facts) IsLater(w Wanted) bool {
+	return w.Year != 0 && (w.Fiscal || !w.Calendar) && f.isLater(w, period.fiscal) ||
+		w.Year != 0 && (w.Calendar || !w.Fiscal) && f.isLater(w, period.calendar)
+}
+
 func (f *Facts) isLater(w Wanted, naming func(period) (int, int)) bool {
 	_, newest, _ := f.latestName(w.Quarter, naming)
 	return newest != 0 && w.Year > newest/10 || newest != 0 && w.Year == newest/10 && w.Quarter > newest%10
@@ -329,7 +380,7 @@ func (f *Facts) isLater(w Wanted, naming func(period) (int, int)) bool {
 // whyMissing explains a period that exists but has no such number.
 func (f *Facts) whyMissing(m metric, p period) string {
 	when := "the period that ended " + p.end.words()
-	if m.kind == perShare && p.quarter == 4 {
+	if m.kind == perShare && p.quarter == 4 && f.reports(m, p) {
 		note := "Fourth-quarter earnings per share isn't reported separately in this data, and subtracting would give a wrong number. " +
 			"The company's results announcement (an 8-K, Item 2.02) from after " + p.end.words() + " should have it."
 		year := period{start: p.yearStart, end: p.end, year: p.year, yearStart: p.yearStart}
@@ -352,11 +403,61 @@ func (f *Facts) whyMissing(m metric, p period) string {
 	note := fmt.Sprintf("%s isn't tagged for %s.", m.label, when)
 	switch {
 	case last == noDay:
-		return note + " This company has never tagged it."
+		return note + " This company has never tagged it, and may not report it."
 	case longer:
 		return fmt.Sprintf("%s isn't given on its own for %s, and it can't be worked out from this data.", m.label, when)
 	}
 	return note + " It was last tagged for " + last.words() + "."
+}
+
+// reports is false if the company hasn't used any of the metric's tags for more than
+// a year before the period: banks, for one, have no operating income.
+func (f *Facts) reports(m metric, p period) bool {
+	for _, t := range m.tags {
+		for _, facts := range f.tags[t.name] {
+			if slices.ContainsFunc(facts, func(x fact) bool { return x.end > p.end-maxYear-maxQuarter }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (f *Facts) before(m metric, p period, fig Figure) *Before {
+	last, ok := f.yearBefore(p)
+	if !ok || m.kind == count { // counts aren't changed for later stock splits
+		return nil
+	}
+	old, ok := f.tagged(m, tagName{name: fig.Tag}, last)
+	if !ok || old.Unit != fig.Unit {
+		return nil
+	}
+	// After a stock split or a correction, only numbers from the same report compare.
+	if m.kind == perShare && fig.Revised != old.Revised && !slices.ContainsFunc(old.Sources, func(s Source) bool {
+		return slices.ContainsFunc(fig.Sources, func(x Source) bool { return x.Accession == s.Accession })
+	}) {
+		return nil
+	}
+	return &Before{Value: old.Value, End: old.Period.End, Change: change(old.Value, fig.Value)}
+}
+
+// change is the growth in percent, or nothing where a percentage would mislead.
+func change(from, to string) string {
+	a, ok := new(big.Rat).SetString(from)
+	b, ok2 := new(big.Rat).SetString(to)
+	if !ok || !ok2 || a.Sign() <= 0 || b.Sign() <= 0 {
+		return ""
+	}
+	percent := new(big.Rat).Sub(b, a)
+	percent.Quo(percent, a).Mul(percent, big.NewRat(100, 1))
+	s := percent.FloatString(1)
+	if s == "-0.0" {
+		s = "0.0"
+	}
+	if percent.Sign() > 0 {
+		s = "+" + s
+	}
+	return s + "%"
 }
 
 // cautions are the things to know about figures that were found.

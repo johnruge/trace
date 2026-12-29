@@ -22,11 +22,15 @@ const (
 
 // Reply is what GET /api/find and the search_filings tool return.
 type Reply struct {
-	Notice      string           `json:"notice"`
-	Status      string           `json:"status"`
-	Code        string           `json:"code,omitempty"`
-	Understood  Understood       `json:"understood"`
-	Results     []Result         `json:"results"`
+	Notice     string     `json:"notice"`
+	Status     string     `json:"status"`
+	Code       string     `json:"code,omitempty"`
+	Understood Understood `json:"understood"`
+	Results    []Result   `json:"results"`
+	Missing    []Gap      `json:"missing,omitempty"`
+	// Lead means the results are only places to start reading: the question isn't one
+	// of the kinds Trace is measured on.
+	Lead        bool             `json:"lead,omitempty"`
 	Searched    Searched         `json:"searched"`
 	Note        string           `json:"note,omitempty"`
 	Suggestions []ask.Suggestion `json:"suggestions"`
@@ -44,11 +48,34 @@ type Understood struct {
 	Topic       string       `json:"topic,omitempty"`
 	TopicLabel  string       `json:"topicLabel,omitempty"`
 	Figure      string       `json:"figure,omitempty"`
+	Figures     []string     `json:"figures,omitempty"` // when there is more than one
 	FigureLabel string       `json:"figureLabel,omitempty"`
 	Form        string       `json:"form,omitempty"`
 	Item        string       `json:"item,omitempty"`
 	Words       []string     `json:"words"`
 	Period      *ask.Period  `json:"period"`
+}
+
+// Gap is a figure that was asked for and isn't in the results, so that a reader
+// never has to notice by themselves.
+type Gap struct {
+	Figure string `json:"figure"`
+	Label  string `json:"label"`
+	// Untagged means the company never marks this figure in its data. Often it has
+	// none, as banks have no operating income.
+	Untagged bool   `json:"untagged,omitempty"`
+	Why      string `json:"why"`
+}
+
+// Place is where a results announcement gives a figure.
+type Place struct {
+	Filed      string `json:"filed"`
+	SourceURL  string `json:"sourceUrl"`
+	DocumentID int64  `json:"documentId"`
+	TraceURL   string `json:"traceUrl"`
+	Text       string `json:"text"` // the row it was read from
+	StartByte  int    `json:"startByte"`
+	EndByte    int    `json:"endByte"`
 }
 
 // Result is a passage, a figure or a filing; kind says which.
@@ -70,13 +97,19 @@ type Result struct {
 	TraceURL      string   `json:"traceUrl,omitempty"`  // this site's page, at the passage
 
 	// For a passage. Positions are bytes in the document's text.
-	Text      string `json:"text,omitempty"`
-	Section   string `json:"section,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Section string `json:"section,omitempty"`
+	// Whole is all of the section the passage is in, if it is short. News in an 8-K
+	// often takes several paragraphs.
+	Whole     string `json:"whole,omitempty"`
 	FromTable bool   `json:"fromTable,omitempty"` // columns may be misleading
 	StartByte int    `json:"startByte,omitempty"`
 	EndByte   int    `json:"endByte,omitempty"`
 
 	Figure *figures.Figure `json:"figure,omitempty"`
+	// Announcement is the same figure in the company's results announcement: a
+	// second source, or the only one if the 10-Q or 10-K isn't out yet.
+	Announcement *Place `json:"announcement,omitempty"`
 }
 
 // Searched says what was looked at, so an empty result can't be taken for "no".

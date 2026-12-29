@@ -77,11 +77,10 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 	switch {
 	case q.Topic == "" && q.Figure == "" && q.Item == "" && len(q.Words) == 0:
 		err = s.newest(ctx, &r, list, q, limit)
-	case q.Figure != "" && q.Topic == "" && len(q.Words) == 0 && !inNews:
-		err = s.figure(ctx, deadline, v, &r, list, q)
+	case len(q.Figures) > 0 && (q.Topic == "" || q.Topic == "earnings") && len(q.Words) == 0 && !inNews:
+		err = s.figures(ctx, deadline, v, &r, list, q, in.Q, limit)
 		if err == nil && len(r.Results) == 0 && r.Status != Fetching {
-			q.Words = strings.Fields(strings.ToLower(figures.Label(q.Figure)))
-			err = s.passages(ctx, deadline, v, &r, list, q, in.Q, limit)
+			err = s.insteadOfFigures(ctx, deadline, v, &r, list, q, in.Q, limit)
 		}
 	default:
 		if q.Figure != "" {
@@ -95,6 +94,13 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 			}
 		}
 		err = s.passages(ctx, deadline, v, &r, list, q, in.Q, limit)
+		// One word too many shouldn't cost another question.
+		if err == nil && len(r.Results) == 0 && len(q.Words) > 0 && q.Topic != "" && q.Figure == "" && (r.Status == Complete || r.Status == Partial) {
+			q.Words = nil
+			if err = s.passages(ctx, deadline, v, &r, list, q, in.Q, limit); len(r.Results) > 0 {
+				r.say("Nothing had all the words " + strings.Join(r.Understood.Words, ", ") + ". These are about the topic in general.")
+			}
+		}
 	}
 	if err != nil {
 		return r, err
@@ -104,6 +110,33 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 	}
 	s.explainNothing(&r, list, q)
 	return r, nil
+}
+
+// insteadOfFigures looks for passages that name what was asked for.
+func (s *Service) insteadOfFigures(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
+	if q.Topic != "" {
+		return s.passages(ctx, deadline, v, r, list, q, question, limit)
+	}
+	var all []Result
+	for _, id := range q.Figures {
+		r.Results, q.Words = []Result{}, strings.Fields(strings.ToLower(figures.Label(id)))
+		if err := s.passages(ctx, deadline, v, r, list, q, question, limit); err != nil {
+			return err
+		}
+		all = append(all, r.Results...)
+		if r.Status == Fetching || r.Status == Unavailable {
+			break
+		}
+	}
+	r.Results = []Result{}
+	for _, x := range all {
+		if len(r.Results) < limit && !slices.ContainsFunc(r.Results, func(y Result) bool {
+			return x.DocumentID == y.DocumentID && x.StartByte == y.StartByte && x.SourceURL == y.SourceURL
+		}) {
+			r.Results = append(r.Results, x)
+		}
+	}
+	return nil
 }
 
 func (r *Reply) understand(q ask.Question) {
@@ -116,8 +149,15 @@ func (r *Reply) understand(q ask.Question) {
 	} else if q.Item != "" {
 		u.TopicLabel = topics.Items[q.Item]
 	}
+	if len(q.Figures) > 1 {
+		u.Figures = q.Figures
+	}
 	if q.Figure != "" {
-		u.FigureLabel = figures.Label(q.Figure)
+		var labels []string
+		for _, id := range q.Figures {
+			labels = append(labels, figures.Label(id))
+		}
+		u.FigureLabel = strings.Join(labels, ", ")
 	}
 	if q.Suggestions != nil {
 		r.Suggestions = q.Suggestions
@@ -264,65 +304,26 @@ func (s *Service) link(id int64, start, end int, question string) string {
 	return u.String()
 }
 
-func (s *Service) figure(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question) error {
-	facts, checked, err := s.Library.Figures(ctx, q.Company.CIK)
-	if err != nil {
-		return err
-	}
-	if filings.FiguresAreOld(list, checked) {
-		failed := s.Library.WantFigures(v, q.Company.CIK).Wait(deadline)
-		switch {
-		case ctx.Err() != nil:
-			return ctx.Err()
-		case failed == nil:
-			if facts, _, err = s.Library.Figures(ctx, q.Company.CIK); err != nil {
-				return err
-			}
-		case onItsWay(failed):
-			if facts == nil {
-				r.fetching(failed)
-				return nil
-			}
-			r.stale = failed
-		case errors.Is(failed, figures.ErrNoFigures) || errors.Is(failed, fetch.ErrNotFound):
-			r.say("The SEC has no machine-readable figures for this company, so these are passages.")
-			return nil
-		default:
-			r.Status, r.Code = Partial, code(failed)
-			r.say("The newest figures may be missing. " + filings.Reason(failed))
-		}
-	}
-	if facts == nil {
-		return nil
-	}
-	w, newest := figures.Wanted{NewestYear: q.Form == "10-K"}, true
-	if p := q.Period; p != nil {
-		w = figures.Wanted{Year: p.Year, YearTo: p.YearTo, Quarter: p.Quarter, Fiscal: p.Fiscal, Calendar: p.Calendar, Quarters: p.Quarters, On: p.On, NewestYear: p.Newest && p.WholeYear || w.NewestYear && p.Year == 0}
-		newest = p.Year == 0
-	}
-	a := facts.Answer(q.Figure, w, s.Now())
-	r.say(a.Note)
-	r.Searched.Forms = []string{"10-Q", "10-K"}
-	for _, f := range a.Figures {
-		r.Results = append(r.Results, Result{Kind: "figure", Why: "Reported to the SEC as " + f.Tag, Figure: &f})
-	}
-	// Results are announced in an 8-K, often weeks before the report with the figures.
-	if newest && len(a.Figures) > 0 {
-		for _, f := range list.Filings {
-			if f.FilingDate > a.NewestFiled && slices.Contains(f.Items, "2.02") {
-				r.say("Newer results have been announced, but their figures aren't in this data yet.")
-				return s.addFilings(ctx, r, []sec.Filing{f}, "Item 2.02; announces newer results", false)
-			}
-		}
-	}
-	return nil
-}
-
 type hit struct {
 	result Result
 	score  float64
 	report bool // from a 10-K or 10-Q
 	job    bool // about the job that was asked about
+	strong bool // more than a mention
+}
+
+func byScore(a, b hit) int { return cmp.Compare(b.score, a.score) }
+
+func (s *Service) passage(f sec.Filing, d filings.Document, p passages.Passage, question string) Result {
+	res := about(f)
+	res.Kind, res.Why, res.SourceURL = "passage", p.Why, f.IndexURL()
+	res.DocumentID, res.DocumentType, res.TraceURL = d.ID, d.Type, s.link(d.ID, p.Start, p.End, question)
+	// A copy, or the reply would keep the whole document in memory.
+	res.Text, res.Section, res.FromTable, res.StartByte, res.EndByte = strings.Clone(d.Text[p.Start:p.End]), p.Section, p.FromTable, p.Start, p.End
+	if p.WholeEnd > 0 {
+		res.Whole = strings.TrimSpace(strings.Clone(d.Text[p.WholeStart:p.WholeEnd]))
+	}
+	return res
 }
 
 func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
@@ -397,15 +398,12 @@ func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *
 				r.say(note)
 			}
 			for _, p := range ps {
-				res := about(f)
-				res.Kind, res.Why, res.OutsidePeriod, res.SourceURL = "passage", p.Why, c.outside, f.IndexURL()
-				res.DocumentID, res.DocumentType, res.TraceURL = d.ID, d.Type, s.link(d.ID, p.Start, p.End, question)
-				// A copy, or the reply would keep the whole document in memory.
-				res.Text, res.Section, res.FromTable, res.StartByte, res.EndByte = strings.Clone(d.Text[p.Start:p.End]), p.Section, p.FromTable, p.Start, p.End
-				found = append(found, hit{res, p.Score, strings.HasPrefix(f.Form, "10-"), p.HasJob})
+				res := s.passage(f, d, p, question)
+				res.OutsidePeriod = c.outside
+				found = append(found, hit{res, p.Score, strings.HasPrefix(f.Form, "10-"), p.HasJob, p.Strong})
 			}
 		}
-		slices.SortStableFunc(found, func(a, b hit) int { return cmp.Compare(b.score, a.score) })
+		slices.SortStableFunc(found, byScore)
 		if byDate && !strings.HasPrefix(f.Form, "10-") && len(c.filings) > 2 {
 			found = found[:min(len(found), 1)] // one place for each event
 		}
@@ -426,6 +424,11 @@ func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *
 				return 1
 			}
 			return -1
+		case byDate && !a.report && a.strong != b.strong: // a dividend that was declared, before a word in a table
+			if b.strong {
+				return 1
+			}
+			return -1
 		case byDate && !a.report:
 			return 0 // the filings are already newest first
 		}
@@ -436,6 +439,9 @@ func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *
 	}
 	if len(r.Results)+len(bare)+len(unread) > 0 {
 		r.say(topic.Note)
+		if r.Lead = !topic.Measured && q.Item == ""; r.Lead {
+			r.say("These are places to start reading, not a full answer.")
+		}
 	}
 	if err := s.addFilings(ctx, r, unread[:min(len(unread), limit-len(r.Results))], "Listed under this topic, but not read yet", c.outside); err != nil {
 		return err

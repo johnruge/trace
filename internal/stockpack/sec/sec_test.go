@@ -107,8 +107,9 @@ func TestEarningsFilingIncludesPressRelease(t *testing.T) {
 		if !strings.HasPrefix(docs[0].Text, wantMain) || strings.Contains(docs[0].Text, "hidden tag") || strings.Contains(docs[0].Text, "never shown") {
 			t.Errorf("main text:\n%q\nwant\n%q", docs[0].Text, wantMain)
 		}
-		wantRelease := "Demo Motors lowers its full-year forecast\n\nRevenue $ 4.1 billion\nDeliveries 81,000\n\n“Demand was weaker than we planned for,” said the chief executive.\n"
-		if !strings.HasPrefix(docs[1].Text, wantRelease) {
+		// Each row of a table is one line, so that numbers stay beside their names.
+		wantRelease := "Three Months Ended September 30,\n2026 2025\nTotal revenue $ 4,100 $ 3,500\nNet income $ 410 $ 350\nEarnings per share:\nDiluted $ 4.10 $ 3.50\n"
+		if !strings.HasPrefix(docs[1].Text, "Demo Motors reports results for the quarter ended September 30, 2026\n\n") || !strings.Contains(docs[1].Text, wantRelease) {
 			t.Errorf("release text:\n%q\nwant\n%q", docs[1].Text, wantRelease)
 		}
 	})

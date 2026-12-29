@@ -11,6 +11,8 @@ Tick a task in the pull request that finishes it.
 - [x] Read a plain question: company, topic, figure, form and dates ([what can be asked](asking.md))
 - [x] Find passages in 8-K, 10-Q and 10-K filings, by section and by words
 - [x] Reported figures, such as revenue, with the filing they come from
+- [x] Results in one reply: the main numbers, the year before, a second source, and what is missing
+- [x] An answer key for 36 companies, and `make score` to measure Trace against it
 - [x] Download what is missing when someone asks, within limits
 - [x] Download the largest companies' filings ahead of time, and look for new ones hourly
 - [x] Optional accounts: one private key, higher limits, saved questions
@@ -30,6 +32,8 @@ Tick a task in the pull request that finishes it.
 ## Later, if people want it
 
 - [ ] Remove the tables of the old AI part (`runs`, `run_steps`, `answers`, `model_calls`)
+- [ ] Acquisitions: most are only mentioned inside other announcements, so they are leads for now
+- [ ] Results announcements laid out as one long line, such as Tesla's and UnitedHealth's
 - [ ] Proxy statements, for pay and board questions
 - [ ] Foreign companies' forms, 20-F and 6-K
 - [ ] Two companies side by side

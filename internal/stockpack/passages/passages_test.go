@@ -432,3 +432,38 @@ func TestAllOfALongDisclaimerComesLast(t *testing.T) {
 		}
 	}
 }
+
+// Revenue without the profit under it is half an answer.
+func TestListsStayTogether(t *testing.T) {
+	t.Parallel()
+	text := "Demo Motors today announced the following results for the quarter, as compared to the same quarter of the last fiscal year:\n\n" +
+		"• Revenue was $92 billion and increased 19%, or 18% without the effect of changes in currencies, helped by strong demand for vans\n\n" +
+		"• Operating income was $46 billion and increased 21%, or 20% without the effect of changes in currencies\n\n" +
+		"• Net income was $37 billion and increased 32%\n\n" +
+		"“Demand was strong,” said the chief executive.\n\n" +
+		"The results of the quarter will be discussed on a call. Earnings calls are open to everyone who wants to listen, and a recording of the call will be on the website for a year after it."
+	found, _ := search(t, text, Query{Form: "8-K", Kind: "EX-99.1", Items: []string{"2.02"}, Topic: "earnings"})
+	if len(found) == 0 {
+		t.Fatal("found nothing")
+	}
+	first := text[found[0].Start:found[0].End]
+	for _, want := range []string{"Revenue was", "Operating income was", "Net income was"} {
+		if !strings.Contains(first, want) {
+			t.Errorf("%q isn't in the first passage: %q", want, first)
+		}
+	}
+}
+
+func TestWholeSection(t *testing.T) {
+	t.Parallel()
+	q := Query{Form: "8-K", Kind: "8-K", Items: []string{"5.02", "9.01"}, Topic: "leadership"}
+	found, _ := search(t, officers, q)
+	whole := officers[found[0].WholeStart:found[0].WholeEnd]
+	if !strings.Contains(whole, "Compensation Committee") || !strings.Contains(whole, "Mr. Roe") || strings.Contains(whole, "Press release") {
+		t.Errorf("got %q", whole)
+	}
+	long := strings.Replace(officers, "Mr. Roe, 52,", strings.Repeat("The plan has many more terms. ", 150)+"\n\nMr. Roe, 52,", 1)
+	if found, _ := search(t, long, q); found[0].WholeEnd != 0 {
+		t.Error("a long section was given whole")
+	}
+}

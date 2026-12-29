@@ -63,3 +63,8 @@ test("a note is shown once", () => {
   assert.equal(extraNote(empty), "");
   assert.equal(extraNote(reply({ status: "fetching", note: "Ask again in a few seconds." })), "");
 });
+
+test("missing numbers are said first", () => {
+  const some = reply({ status: "partial", code: "figures_missing", results: [{ kind: "figure" }] });
+  assert.equal(statusLine(some), "1 result. Some numbers weren't found.");
+});

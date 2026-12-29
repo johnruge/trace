@@ -58,7 +58,7 @@ export function FindPage({ q, account }: { q: string; account: AccountState }) {
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="has tesla changed leadership recently?"
+          placeholder="microsoft earnings last quarter"
           maxLength={300}
           autoComplete="off"
           autoCapitalize="none"
@@ -73,7 +73,7 @@ export function FindPage({ q, account }: { q: string; account: AccountState }) {
         <Results q={q} search={search} searchAgain={searchAgain} />
       ) : (
         <>
-          <p className="small">Finds the passage in SEC filings. No AI, no account needed.</p>
+          <p className="small">What a company reported and officially announced, from its SEC filings. No AI, no account needed.</p>
           {!text && <Recent account={account} />}
         </>
       )}

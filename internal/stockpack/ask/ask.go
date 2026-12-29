@@ -17,6 +17,9 @@ import (
 	"github.com/johnruge/trace/internal/stockpack/topics"
 )
 
+// Results are the figures that answer "what were the earnings?".
+var Results = []string{"revenue", "operating_income", "net_income", "eps"}
+
 const (
 	maxBytes = 300
 	maxWords = 12
@@ -26,18 +29,23 @@ const (
 // question can't be searched and Message says why.
 type Question struct {
 	Company *sec.Company
-	Topic   string // an ID from the topics package
-	Figure  string // an ID from the figures package
-	Form    string // 8-K, 10-Q or 10-K
-	Item    string // an 8-K section number
+	Topic   string   // an ID from the topics package
+	Figure  string   // the first figure asked for, an ID from the figures package
+	Figures []string // all of them. A question about earnings means the main four.
+	Form    string   // 8-K, 10-Q or 10-K
+	Item    string   // an 8-K section number
 	Words   []string
 	Period  *Period // nil means the newest
 	Why     bool    // asked why a price moved: show filings from around then
+	Outlook bool    // asked what the company expects, with or without its results
 	Notes   []string
 
 	Code        string
 	Message     string
 	Suggestions []Suggestion
+
+	earnings bool // the word itself was used, not only "results"
+	results  bool // earnings or results were named, even after another topic
 }
 
 type Suggestion struct {
@@ -96,9 +104,10 @@ var (
 	filedRE = regexp.MustCompile(`\bfiled\b`)
 
 	// With the company in the middle, these can't be phrases in a list.
-	doesRE  = regexp.MustCompile(`\bwhat (does|do) (\S+ ?){1,2}\bdo\b`)
-	didRE   = regexp.MustCompile(`\bhow did (\S+ ?){1,2}\b(do|perform)\b`)
-	earnsRE = regexp.MustCompile(`\bhow much (money )?(did|does|do|has|is) (\S+ ?){1,2}\b(make|made|making|earn|earned|earning|lose|lost|losing)\b`)
+	doesRE   = regexp.MustCompile(`\bwhat (does|do) (\S+ ?){1,2}\bdo\b`)
+	didRE    = regexp.MustCompile(`\bhow (?:did|has|is|was) (\S+ ?){1,4}\b(do|doing|done|perform|performed|performing)\b|\bwhat (?:did|does|has) (\S+ ?){1,4}(?:earn(?:ed)?\b|ma[dk]e(?:\W*$| (?:last|this|during)\b))`)
+	expectRE = regexp.MustCompile(`\bwhat (?:did|does|do|is|are) (\S+ ?){1,4}\b(expect|expecting|forecast|forecasting|project|projecting)\b`)
+	earnsRE  = regexp.MustCompile(`\bhow much (money )?(did|does|do|has|is) (\S+ ?){1,2}\b(make|made|making|earn|earned|earning|lose|lost|losing)\b`)
 
 	sharesRE      = regexp.MustCompile(`\bhow many shares\b.*\boutstanding\b|\boutstanding (shares|stock)\b`)
 	outstandingRE = regexp.MustCompile(`\boutstanding\b`)
@@ -109,8 +118,11 @@ var (
 	threeMonthsRE = regexp.MustCompile(`\b(three|3)[- ]months? (periods? )?end(ed|ing)\b`)
 	fullYearRE    = regexp.MustCompile(`\bfull[- ]?(fiscal )?year\b`)
 	recordRE      = regexp.MustCompile(`\b(biggest|largest|highest|lowest|smallest|best|worst|record|peak|ever|all[- ]time)\b`)
-	perRE         = regexp.MustCompile(`\bper (user|day|week|month|employee|customer|store|unit|vehicle|car|barrel|subscriber|person|head|hour|room|mile|order)\b`)
-	compareRE     = regexp.MustCompile(`\b(compare|compared|comparison|vs|versus)\b`)
+	yearAgoRE     = regexp.MustCompile(`(?:\b(?:as )?(?:compare[ds]?|comparison|vs\.?|versus|relative|against|than|and|from|over|with|to) (?:(?:to|with|from|against|what it was|it was|in) )*(?:the |its )?)` +
+		`(?:(?:same|prior-year|year-ago|corresponding) (?:quarter|period|time)(?: (?:of |in |from )?(?:the |a )?(?:(?:last|prior|previous|one) )?year(?: (?:ago|earlier|before))?)?|(?:a |one )?year (?:ago|earlier|before)|(?:last|the prior|prior|previous|the previous) year)\b` +
+		`|\byo?y\b|\byear[- ](?:over|on)[- ]year\b|\bversus last year\b`)
+	perRE     = regexp.MustCompile(`\bper (user|day|week|month|employee|customer|store|unit|vehicle|car|barrel|subscriber|person|head|hour|room|mile|order)\b`)
+	compareRE = regexp.MustCompile(`\b(compare|compared|comparison|vs|versus)\b`)
 )
 
 var forms = []struct {
@@ -218,26 +230,51 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 		t.cut(m[0], len(t.low))
 		q.note("Trace can't leave things out, so it ignored that part of the question.")
 	}
+	// Each figure comes with the one from a year before, so this asks for no more.
+	if yearAgoRE.Match(t.low) {
+		try, copied := Question{}, *t
+		copied.left, copied.low = bytes.Clone(t.left), bytes.Clone(t.low)
+		try.readMeaning(&copied)
+		if try.Figure != "" || try.results || didRE.MatchString(rest) || earnsRE.MatchString(rest) {
+			t.cutAll(yearAgoRE)
+		}
+	}
 	fullYear := t.cutAll(fullYearRE)
 	when := findDates(t, today)
 	threeMonths := t.cutAll(threeMonthsRE)
 
 	q.readMeaning(t)
 	if q.Figure != "" && q.Topic == "earnings" {
-		q.Topic = "" // the number itself is better than the announcement of it
+		q.Topic = ""    // the number itself is better than the announcement of it
+		if q.earnings { // "revenue and earnings" is more than revenue
+			for _, id := range Results {
+				q.figure(id)
+			}
+		}
+	}
+	if q.Topic == "" && q.Figure == "" && didRE.MatchString(rest) || q.Outlook && (q.results || len(q.Figures) > 1) {
+		// The announcement of results is also where a company says what it expects next.
+		q.Topic = "earnings"
+		if slices.ContainsFunc(q.Figures, func(id string) bool { return !slices.Contains(Results, id) }) {
+			for _, id := range Results {
+				q.figure(id)
+			}
+		} else {
+			q.Figure, q.Figures = "", nil // the main four, as for any question about earnings
+		}
+	}
+	if q.Topic == "" && q.Figure == "" && expectRE.MatchString(rest) {
+		q.Topic = "guidance"
 	}
 	if q.Topic == "" && doesRE.MatchString(rest) {
 		q.Topic = "business"
 	}
-	if q.Topic == "" && q.Figure == "" && didRE.MatchString(rest) {
-		q.Topic = "earnings"
-	}
 	if q.Figure == "" && earnsRE.MatchString(rest) {
-		q.Figure = "net_income"
+		q.figure("net_income")
 		q.note("What a company makes or loses was read as net income.")
 	}
 	if q.Figure == "" && sharesRE.MatchString(rest) {
-		q.Figure = "shares"
+		q.figure("shares")
 		t.cutAll(outstandingRE)
 	}
 	nothingElse := q.Topic == "" && q.Figure == ""
@@ -247,8 +284,10 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 		t.cutAll(moveRE)
 	}
 	if q.Why && q.Figure != "" { // what was filed around then, not the figure
-		q.word(figurePhrase(q.Figure))
-		q.Figure = ""
+		for _, id := range q.Figures {
+			q.word(figurePhrase(id))
+		}
+		q.Figure, q.Figures = "", nil
 	}
 	record := false
 	if q.Figure != "" {
@@ -287,6 +326,16 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 		}
 	}
 
+	switch {
+	case q.Topic == "earnings" && q.Figure == "" && len(q.Words) == 0 && !q.Why && q.Item == "" && q.Form != "8-K":
+		q.Figures = Results
+	case len(q.Figures) > 1 && (len(q.Words) > 0 || q.Topic != "" && q.Topic != "earnings"):
+		// Trace's figures are for the whole company, so this becomes a search for words.
+		for _, id := range q.Figures[1:] {
+			q.word(figurePhrase(id))
+		}
+		q.Figures = q.Figures[:1]
+	}
 	if record && len(q.Words) == 0 {
 		q.note("Trace can't look for the largest or smallest figure. This is only the one for the time shown.")
 	}
@@ -345,6 +394,15 @@ func (q *Question) note(s string) {
 func (q *Question) word(w string) {
 	if len(q.Words) < maxWords && !slices.Contains(q.Words, w) {
 		q.Words = append(q.Words, w)
+	}
+}
+
+func (q *Question) figure(id string) {
+	if q.Figure == "" {
+		q.Figure = id
+	}
+	if !slices.Contains(q.Figures, id) {
+		q.Figures = append(q.Figures, id)
 	}
 }
 
@@ -468,10 +526,18 @@ func (q *Question) about(co sec.Company) Suggestion {
 	if q.Item != "" {
 		parts = append(parts, q.Item)
 	}
-	if q.Figure != "" {
-		parts = append(parts, figurePhrase(q.Figure))
+	topic, ok := topics.Find(q.Topic)
+	if q.Topic == "guidance" { // "revenue guidance" would be one phrase
+		parts, ok = append(parts, topic.Say[0]), false
 	}
-	if topic, ok := topics.Find(q.Topic); ok {
+	if q.Figure != "" {
+		for _, id := range q.Figures {
+			parts = append(parts, figurePhrase(id))
+		}
+	}
+	if ok && q.Topic == "earnings" && q.Figure != "" {
+		parts = append(parts, "earnings guidance") // figures beyond the main four, with those
+	} else if ok {
 		parts = append(parts, topic.Say[0])
 	}
 	if q.Period != nil {

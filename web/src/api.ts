@@ -9,6 +9,7 @@ export type Understood = {
   topic?: string;
   topicLabel?: string;
   figure?: string;
+  figures?: string[];
   figureLabel?: string;
   form?: string;
   item?: string;
@@ -23,12 +24,16 @@ export type Figure = {
   value: string; // text, so that nothing rounds it
   unit: string;
   period: { start?: string; end: string; fiscal?: string; calendar?: string };
-  basis: string;
+  basis: "reported" | "calculated" | "announced";
   formula?: string;
   revised?: boolean;
   originalValue?: string;
   sources: { accession: string; form: string; filed: string; sourceUrl: string }[] | null;
+  before?: { value: string; end: string; change?: string }; // a year earlier
 };
+
+// Where the company's results announcement gives a figure.
+export type Place = { filed: string; sourceUrl: string; documentId: number; text: string; startByte: number; endByte: number };
 
 export type Result = {
   kind: "passage" | "figure" | "filing";
@@ -47,7 +52,9 @@ export type Result = {
   fromTable?: boolean;
   startByte?: number; // missing means 0
   endByte?: number;
+  whole?: string; // all of a short 8-K section
   figure?: Figure;
+  announcement?: Place;
 };
 
 export type Searched = {
@@ -66,6 +73,8 @@ export type Reply = {
   code?: string;
   understood: Understood;
   results: Result[] | null;
+  missing?: { figure: string; label: string; untagged?: boolean; why: string }[];
+  lead?: boolean;
   searched: Searched;
   note?: string;
   suggestions: Suggestion[] | null;

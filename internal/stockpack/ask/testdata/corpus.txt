@@ -166,7 +166,7 @@ Did the Tesla board fire the CEO? => TSLA board [ceo, fire]
 Tesla cash dividend => TSLA dividend
 Pfizer trial results => PFE [trial results]
 Amazon same-store sales => AMZN [same store sales]
-Amazon AWS revenue growth => AMZN =revenue [aws, growth]
+Amazon AWS revenue growth => AMZN =revenue [aws]
 Charter revenue => =revenue [charter] no_company <$CHTR revenue>
 Tesla annual revenue => TSLA =revenue (newest reported year)
 Tesla quarterly net income 2024 => TSLA =net_income (covers 2024, by quarter)
@@ -289,3 +289,51 @@ Tesla full year results => TSLA earnings
 Tesla full year guidance => TSLA guidance
 Tesla highest revenue => TSLA =revenue
 Tesla record revenue 2024 => TSLA =revenue (covers 2024)
+
+# Several numbers in one question
+What were Microsoft's earnings last quarter? => MSFT earnings (newest reported quarter)
+Microsoft revenue, net income and EPS last quarter => MSFT =revenue =net_income =eps (newest reported quarter)
+Microsoft revenue and earnings Q3 2024 => MSFT =revenue =operating_income =net_income =eps (covers Q3 2024)
+Tesla revenue and operating cash flow and capex 2024 => TSLA =revenue =operating_cash =capex (covers 2024)
+Apple iphone revenue and net income => AAPL =revenue [iphone, net income]
+Tesla dividend and net income => TSLA dividend =net_income
+Nvidia results quarter ended July 26, 2026 => NVDA earnings (covers calendar Q2 2026)
+Costco earnings since 2024 => COST earnings (covers 2024 to 2026)
+Tesla earnings recently => TSLA earnings (newest reported quarter)
+Apple earnings fiscal 2025 => AAPL earnings (covers fiscal 2025)
+
+# As people and agents ask: more words than needed
+What did Costco earn last quarter? => COST earnings (newest reported quarter)
+How did Microsoft do last quarter: revenue, operating income, net income and EPS versus a year ago, and what is its outlook? => MSFT earnings (newest reported quarter)
+Costco revenue and net income last quarter vs a year ago => COST =revenue =net_income (newest reported quarter)
+Apple revenue compared to the same quarter last year => AAPL =revenue
+Tesla EPS year over year => TSLA =eps
+Tesla revenue a year ago => TSLA =revenue (covers 2025)
+Tesla layoffs versus a year ago => TSLA layoffs (filed in 2025)
+Nvidia revenue 2025 vs 2024 => NVDA =revenue (covers 2024 to 2025)
+Which executives left or joined Tesla in the second half of 2026? => TSLA leadership (filed since Jul 1, 2026)
+Tesla leadership changes H1 2025 => TSLA leadership (filed from Jan 1, 2025 to Jun 30, 2025)
+Tesla revenue first half of 2026 => TSLA =revenue (covers 2026, by quarter)
+Boeing layoffs in the second half of last year => BA layoffs (filed from Jul 1, 2025 to Dec 31, 2025)
+What dividend did Coca-Cola last declare? => KO dividend
+Did Ford issue any new debt in 2026? => F borrowing (filed since Jan 1, 2026)
+How much stock did Apple authorize for buybacks? => AAPL buyback
+What does Nvidia expect for next quarter? => NVDA guidance
+Nvidia earnings and guidance => NVDA earnings
+What were Netflix's results and outlook last quarter? => NFLX earnings (newest reported quarter)
+Nvidia revenue guidance => NVDA guidance
+How is Walmart doing? => WMT earnings
+What has Tesla made in Texas? => TSLA [texas]
+What did shareholders vote on at Exxon? => XOM vote
+Who joined the Disney board this year? => DIS board (filed since Jan 1, 2026)
+How much did Apple make last quarter? => AAPL =net_income (newest reported quarter)
+What did Tesla make last quarter? => TSLA earnings (newest reported quarter)
+Is Apple revenue higher than last year? => AAPL =revenue
+Apple 2025 revenue compared with 2024 => AAPL =revenue (covers 2024 to 2025)
+Tesla revenue and guidance last quarter => TSLA guidance =revenue (newest reported quarter)
+Has Microsoft raised its dividend? => MSFT dividend
+Tesla revenue, cash and EPS last quarter, and the outlook for next quarter => TSLA earnings (newest reported quarter)
+Did Walmart's revenue grow compared with a year earlier? => WMT =revenue
+How much stock did Walmart buy back last quarter? => WMT buyback
+Did Exxon shareholders approve everything at the last annual meeting? => XOM vote [approve]
+Tesla buyback filed last quarter => TSLA buyback (filed from Jul 1, 2026 to Sep 30, 2026)

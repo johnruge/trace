@@ -37,6 +37,18 @@ issued a press&nbsp;release with its quarterly results, attached as Exhibit 99.1
 <table><tr><td><p>Revenue</p></td><td>$</td><td>4.1 billion</td></tr><tr><td>Deliveries</td><td></td><td>81,000</td></tr></table>
 <p>&#8220;Demand was weaker than we planned for,&#8221; said the chief executive.</p>`
 
+	announcement = `<p>Demo Motors reports results for the quarter ended PERIOD</p>
+<p>Demo Motors, Inc. today announced:</p>
+<p>&#8226; Revenue of $REVENUE million</p><p>&#8226; Net income of $INCOME million, or $EPS per diluted share</p>
+<p>&#8220;Demand was weaker than we planned for,&#8221; said the chief executive.</p>
+<p>Outlook</p><p>Demo Motors now expects to deliver about 300,000 vans this year, and lowers its full-year forecast.</p>
+<p>Consolidated Statements of Income (in millions, except per share amounts)</p>
+<table><tr><td></td><td colspan="2">Three Months Ended DAY,</td></tr><tr><td></td><td>YEAR</td><td>BEFORE</td></tr>
+<tr><td>Total revenue</td><td>$ REVENUE</td><td>$ REVENUE_BEFORE</td></tr>
+<tr><td>Net income</td><td>$ INCOME</td><td>$ INCOME_BEFORE</td></tr>
+<tr><td>Earnings per share:</td><td></td><td></td></tr>
+<tr><td>Diluted</td><td>$ EPS</td><td>$ EPS_BEFORE</td></tr></table>`
+
 	annual = `<p>FORM 10-K</p><p>For the fiscal year ended PERIOD</p>
 <table><tr><td>Item 1.</td><td>Business</td><td>3</td></tr><tr><td>Item 1A.</td><td>Risk Factors</td><td>9</td></tr>
 <tr><td>Item 3.</td><td>Legal Proceedings</td><td>21</td></tr><tr><td>Item 7.</td><td>Management&#8217;s Discussion</td><td>24</td></tr></table>

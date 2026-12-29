@@ -2,7 +2,7 @@ export TEST_DATABASE_ADMIN_URL := postgres://postgres:test-only@127.0.0.1:55432/
 export TEST_REQUIRE_DB := 1
 GITLEAKS := zricethezav/gitleaks:v8.30.1
 
-.PHONY: setup up report test test-go test-web test-db test-backup test-deploy check fmt lint vuln secrets web images
+.PHONY: setup up report score test test-go test-web test-db test-backup test-deploy check fmt lint vuln secrets web images
 
 setup:   ## create .env
 	./scripts/setup.sh
@@ -11,6 +11,9 @@ up:      ## run everything at http://localhost:8080
 
 report:  ## rewrite docs/move-report.md after changing the price move rules or questions
 	go test ./internal/stockpack/moves -run TestReport -count=1 -update
+
+score:   ## count right answers of a running copy: make score URL=http://localhost:8080
+	go run ./cmd/score $(or $(URL),http://localhost:8080)
 
 test: test-go test-web ## never contacts the real SEC
 test-db:
