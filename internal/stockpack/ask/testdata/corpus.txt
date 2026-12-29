@@ -337,3 +337,40 @@ Did Walmart's revenue grow compared with a year earlier? => WMT =revenue
 How much stock did Walmart buy back last quarter? => WMT buyback
 Did Exxon shareholders approve everything at the last annual meeting? => XOM vote [approve]
 Tesla buyback filed last quarter => TSLA buyback (filed from Jul 1, 2026 to Sep 30, 2026)
+
+# Near misses: another form of the word, or one slip
+Microsoft's earning => MSFT earnings
+microsoft earning last quarter => MSFT earnings (newest reported quarter)
+apple earning per share => AAPL =eps
+apple quarterly result => AAPL earnings
+apple result last quarter => AAPL earnings (newest reported quarter)
+nvidia earning report => NVDA earnings
+how much is tesla earning => TSLA =net_income
+bank of america interest earning assets => BAC =assets [interest]
+tesla earnigns last quarter => TSLA earnings (newest reported quarter)
+microsoft earnings last quater => MSFT earnings (newest reported quarter)
+apple revenu 2025 => AAPL =revenue (covers 2025)
+apple guidence => AAPL guidance
+coca-cola devidend this year => KO dividend (filed since Jan 1, 2026)
+apple buybak => AAPL buyback
+microsoft aquisition => MSFT deal
+ford lawsuites => F legal
+nvidia operting income => NVDA =operating_income
+tesla leader => TSLA leadership
+intel restructured => INTC layoffs
+intel cutting jobs => INTC layoffs
+apple risk factor => AAPL risks
+apple bought back shares => AAPL buyback
+nike main competitor => NKE business [competitor]
+ge spun off => GE deal
+# These are real words, not slips
+tesla directory => TSLA [directory]
+nike earrings => NKE [earrings]
+apple divided => AAPL [divided]
+microsoft revenge porn policy => MSFT [revenge, porn, policy]
+boeing employers => BA [employers]
+clorox bleach => [clorox, bleach] no_company
+disney orchestra quartet => DIS [orchestra, quartet]
+tesla earning call transcript => TSLA earnings [call, transcript] unsupported_form
+apple agreements => AAPL agreement
+tesla layoff => TSLA layoffs

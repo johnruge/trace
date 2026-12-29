@@ -24,6 +24,10 @@ Write it as you would say it: `What did Costco earn last quarter?` or `Which exe
 left Tesla in the second half of 2026?`. Extra words rarely hurt. "Versus a year ago"
 isn't needed, because each figure comes with the one from a year before.
 
+Small slips are fine: `earning` means earnings, and `guidence` is read as guidance.
+Trace corrects one wrong, missing or swapped letter, only in the words that decide what
+a question is about, and says so. The list is in `internal/stockpack/ask/spelling.go`.
+
 - **Company:** a name (`Tesla`), a ticker (`TSLA`), or `$NOW` when the ticker is also a word.
 - **Form:** `8-K` (news), `10-Q` (quarter) or `10-K` (year). An 8-K section number such as `5.02` works too.
 - **Time:** `2024`, `Q3 2024`, `fiscal 2024`, `since March`, `last quarter`, `Oct 29, 2024`, `from 2021 to 2023`,

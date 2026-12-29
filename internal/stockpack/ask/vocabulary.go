@@ -16,7 +16,7 @@ var figureWords = []struct {
 	say []string
 }{
 	{"revenue", []string{"revenue", "net revenue", "net sales", "sales", "turnover", "top line", "rev"}},
-	{"net_income", []string{"net income", "net profit", "net loss", "net earnings", "profit", "loss", "profitable", "bottom line"}},
+	{"net_income", []string{"net income", "net profit", "net loss", "net earnings", "profit", "loss", "profitable", "profitability", "bottom line"}},
 	{"eps", []string{"eps", "earnings per share", "loss per share", "diluted eps", "diluted earnings per share"}},
 	{"operating_income", []string{"operating income", "operating profit", "operating loss", "income from operations"}},
 	{"gross_profit", []string{"gross profit"}},
@@ -179,7 +179,7 @@ func (q *Question) readMeaning(t *text) {
 		case p.kind == aFigure:
 			q.figure(p.id)
 			switch p.say {
-			case "profit", "profitable":
+			case "profit", "profitable", "profitability":
 				q.note("Profit was read as net income.")
 			case "loss":
 				q.note("Loss was read as net income, which is below zero for a loss.")
@@ -226,7 +226,8 @@ func (p phrase) matches(low []byte, words []token) bool {
 		if i == len(p.words)-1 && p.prefix && strings.HasPrefix(words[i].text, want) {
 			continue
 		}
-		if !slices.Contains(words[i].forms(), want) {
+		// In a longer phrase, "risk factor" is as clear as "risk factors".
+		if !slices.Contains(words[i].forms(), want) && (i == 0 || words[i].plain()+"s" != want) {
 			return false
 		}
 	}

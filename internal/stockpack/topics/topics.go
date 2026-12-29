@@ -40,7 +40,7 @@ type Topic struct {
 var All = []Topic{
 	{
 		ID: "leadership", Label: "Leadership changes", Measured: true, Event: true,
-		Say: []string{"leadership", "leadership change", "change leadership", "changed leadership", "management change",
+		Say: []string{"leadership", "leader", "leadership change", "change leadership", "changed leadership", "management change",
 			"ceo", "cfo", "coo", "cto", "chief executive", "chief financial officer", "chief operating officer", "president",
 			"executive", "officer", "resign*", "step down", "stepped down", "stepping down", "retire*", "successor", "appoint*",
 			"new boss", "ousted", "fired", "chief", "succession", "general counsel", "who runs", "who left", "departure", "depart*", "quit", "ceo leave", "ceo left", "ceo leaving", "cfo leave",
@@ -56,7 +56,7 @@ var All = []Topic{
 	},
 	{
 		ID: "pay", Label: "Executive pay", Event: true,
-		Say: []string{"executive pay", "executive compensation", "ceo pay", "cfo pay", "ceo compensation", "compensation", "bonus", "salary",
+		Say: []string{"executive pay", "executive compensation", "ceo pay", "cfo pay", "ceo compensation", "compensation", "bonus", "bonuses", "salary",
 			"stock award", "pay package", "severance"},
 		Items: []string{"5.02", "5.07"}, Annual: []string{"11"},
 		Confirm: []string{"compensat", "award", "grant", "salary", "bonus", "severance"},
@@ -76,13 +76,13 @@ var All = []Topic{
 	},
 	{
 		ID: "deal", Label: "Mergers and acquisitions", Event: true,
-		Say: []string{"acquisition", "acquire*", "acquiring", "deal", "merger", "merge", "merged", "merging", "buyout", "takeover", "divest*", "spin off", "spinoff",
+		Say: []string{"acquisition", "acquire*", "acquiring", "deal", "merger", "merge", "merged", "merging", "buyout", "takeover", "divest*", "spin off", "spinoff", "spun off", "merges",
 			"m&a", "sold its", "bought", "buy a company", "buy any companies"},
 		Items: []string{"2.01", "1.01", "1.02", "7.01", "8.01", "3.02"}, Confirm: []string{"merger", "acqui", "purchase agreement", "divest", "spin", "combination"},
 	},
 	{
 		ID: "agreement", Label: "Major agreements", Event: true,
-		Say:   []string{"material agreement", "agreement", "partnership", "contract", "supply agreement"},
+		Say:   []string{"material agreement", "agreement", "partnership", "partnered", "partnering", "contract", "supply agreement"},
 		Items: []string{"1.01", "1.02", "8.01"}, Confirm: []string{"agreement", "contract", "partner"},
 	},
 	{
@@ -92,13 +92,13 @@ var All = []Topic{
 	},
 	{
 		ID: "cyber", Label: "Cybersecurity incident", Event: true,
-		Say: []string{"cybersecurity", "cyber attack", "cyberattack", "cyber incident", "hack", "hacked", "data breach", "breach",
+		Say: []string{"cybersecurity", "cyber attack", "cyberattack", "cyber incident", "cyber", "hack", "hacked", "hacker", "hacking", "data breach", "breach", "breached",
 			"ransomware", "security incident"},
 		Items: []string{"1.05", "8.01", "7.01"}, Annual: []string{"1C"}, Confirm: []string{"cyber", "unauthori", "ransomware", "threat actor"},
 	},
 	{
 		ID: "borrowing", Label: "New debt", Measured: true, Event: true,
-		Say:   []string{"debt", "total debt", "long term debt", "credit facility", "new loan", "loan", "borrow*", "bond", "bond offering", "notes offering", "senior notes"},
+		Say:   []string{"debt", "indebtedness", "total debt", "long term debt", "credit facility", "new loan", "loan", "borrow*", "bond", "bond offering", "notes offering", "senior notes"},
 		Items: []string{"2.03", "1.01", "8.01"}, Annual: []string{"7", "8"}, Quarterly: []string{"I-2", "I-1"},
 		Confirm: []string{"notes", "credit agreement", "loan", "indenture", "borrow", "debt"},
 		Core:    []string{"aggregate principal", "issu", "sale of", "matur", "due 20", "commitment", "proceeds"},
@@ -109,12 +109,12 @@ var All = []Topic{
 	},
 	{
 		ID: "layoffs", Label: "Layoffs and restructuring", Event: true,
-		Say:   []string{"layoff", "laid off", "laying off", "job cut", "workforce reduction", "restructuring", "plant closure"},
+		Say:   []string{"layoff", "laid off", "laying off", "lay off", "job cut", "cut jobs", "cutting jobs", "workforce reduction", "restructur*", "plant closure"},
 		Items: []string{"2.05", "8.01", "7.01"}, Confirm: []string{"workforce", "restructur", "headcount", "layoff", "reduction in force"},
 	},
 	{
 		ID: "impairment", Label: "Write-downs", Event: true,
-		Say:   []string{"impairment", "write down", "writedown", "write off", "writeoff"},
+		Say:   []string{"impairment", "write down", "writedown", "write off", "writeoff", "impaired", "wrote down", "wrote off", "written down", "written off"},
 		Items: []string{"2.06", "2.02"}, Confirm: []string{"impair", "write"},
 	},
 	{
@@ -128,7 +128,7 @@ var All = []Topic{
 	},
 	{
 		ID: "auditor", Label: "Auditor", Event: true,
-		Say: []string{"auditor", "auditor change", "change of auditor", "changed its auditor", "who audits", "accounting firm"}, Items: []string{"4.01"},
+		Say: []string{"auditor", "auditor change", "change of auditor", "changed its auditor", "who audits", "accounting firm", "audit firm", "auditing firm"}, Items: []string{"4.01"},
 	},
 	{
 		ID: "restatement", Label: "Restated accounts", Event: true,
@@ -157,7 +157,7 @@ var All = []Topic{
 	},
 	{
 		ID: "buyback", Label: "Share buybacks", Measured: true, Event: true, Shared: true,
-		Say:   []string{"buyback", "buy back", "share repurchase", "stock repurchase", "repurchase"},
+		Say:   []string{"buyback", "buy back", "bought back", "buying back", "share repurchase", "stock repurchase", "repurchas*"},
 		Items: []string{"8.01", "7.01", "2.02"}, Annual: []string{"5"}, Quarterly: []string{"II-2"}, Confirm: []string{"repurchase", "buyback"},
 		Core: []string{"authoriz", "program", "up to", "remaining", "during the", "shares of"},
 	},
@@ -168,7 +168,7 @@ var All = []Topic{
 	},
 	{
 		ID: "legal", Label: "Legal proceedings", Event: true, InReports: true, Shared: true,
-		Say: []string{"lawsuit", "litigation", "sued", "legal proceeding", "investigation", "subpoena", "settlement", "antitrust", "legal"},
+		Say: []string{"lawsuit", "litigation", "sued", "suing", "sues", "legal proceeding", "investigation", "subpoena", "settlement", "antitrust", "legal"},
 		// These sections often only point to a note in the accounts, so those are searched too.
 		Annual: []string{"3", "8"}, Quarterly: []string{"II-1", "I-1"}, Items: []string{"8.01"},
 		Confirm: []string{"legal proceeding", "legal matter", "litigat", "lawsuit", "court", "complaint", "plaintiff", "defendant", "class action", "investigation", "subpoena", "antitrust", "allege"},
@@ -180,12 +180,12 @@ var All = []Topic{
 	},
 	{
 		ID: "business", Label: "What the company does",
-		Say:    []string{"what does it do", "business model", "business overview", "products", "customers", "competitors", "competition", "employees", "headcount"},
+		Say:    []string{"what does it do", "business model", "business overview", "products", "customers", "competitor", "competitors", "competition", "employees", "headcount"},
 		Annual: []string{"1"},
 	},
 	{
 		ID: "properties", Label: "Properties",
-		Say: []string{"properties", "factories", "offices", "real estate"}, Annual: []string{"2"},
+		Say: []string{"properties", "factory", "factories", "offices", "real estate"}, Annual: []string{"2"},
 	},
 	{
 		ID: "discussion", Label: "Management's discussion",
