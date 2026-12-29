@@ -31,6 +31,7 @@ test("bad document addresses are noticed, not guessed at", () => {
 
 test("other pages", () => {
   assert.equal(readAddress("/about/", "").name, "about");
+  assert.equal(readAddress("/agents", "").name, "agents");
   assert.equal(readAddress("/account", "").name, "account");
   assert.equal(readAddress("/nope", "").name, "missing");
 });

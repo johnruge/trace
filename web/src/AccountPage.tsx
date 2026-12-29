@@ -28,7 +28,6 @@ export function AccountPage({ account, checkAccount, newKey, setNewKey }: Props)
 
   return (
     <>
-      <p><Link href="/">← New search</Link></p>
       <h1>Account</h1>
       <p role="alert" className="problem">{problem}</p>
       {newKey && (

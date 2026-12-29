@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AboutPage } from "./AboutPage.tsx";
 import { AccountPage } from "./AccountPage.tsx";
+import { AgentsPage } from "./AgentsPage.tsx";
 import { readAddress } from "./address.ts";
 import { type Account, api } from "./api.ts";
 import { DocumentPage } from "./DocumentPage.tsx";
@@ -36,18 +37,26 @@ export function App() {
 
   return (
     <>
+      <header className="top">
+        <Link href="/" className="brand" aria-label="Trace, new search">trace</Link>
+        <nav aria-label="Site">
+          <Link href="/about" aria-current={page.name === "about" ? "page" : undefined}>About</Link>
+          <Link href="/agents" aria-current={page.name === "agents" ? "page" : undefined}>For agents</Link>
+        </nav>
+      </header>
       <main ref={main} tabIndex={-1} className={page.name}>
         {page.name === "find" && <FindPage q={page.q} account={account} />}
         {page.name === "document" && <DocumentPage key={`${page.id} ${page.range?.start} ${page.range?.end}`} page={page} />}
         {page.name === "account" && <AccountPage account={account} checkAccount={checkAccount} newKey={newKey} setNewKey={setNewKey} />}
         {page.name === "about" && <AboutPage />}
+        {page.name === "agents" && <AgentsPage />}
         {page.name === "missing" && <MissingPage />}
       </main>
       <footer>
-        <nav aria-label="Site">
-          <Link href="/about">About</Link> · <Link href="/about#agents">For agents</Link> · <Link href="/account">Account</Link>
-        </nav>
-        <p>Source: U.S. SEC EDGAR. Not affiliated with the SEC. Not investment advice. Can miss filings; check the original.</p>
+        <p>
+          Source: U.S. SEC EDGAR. Not affiliated with the SEC. Not investment advice. Can miss filings; check the original.{" "}
+          <Link href="/account">Account</Link>
+        </p>
       </footer>
     </>
   );
