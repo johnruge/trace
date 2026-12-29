@@ -41,13 +41,12 @@ export function AboutPage() {
       </ul>
 
       <h2>Limits</h2>
-      <p>Each visitor can make 30 searches a minute and start 150 new downloads an hour, within a fair share of each day's total. If you reach a limit, the page says so. A free <Link href="/account">account</Link> gives 4 times as much.</p>
+      <p>Each visitor can make 30 searches a minute and start 150 new downloads an hour, within a fair share of each day's total. If you reach a limit, the page says so. People who share an internet connection share a limit.</p>
 
       <h2>Privacy</h2>
       <ul>
         <li>Your question appears in the address bar and in your browser's history. Never put anything private in it.</li>
-        <li>Without an account, Trace doesn't store your questions on its server. Your last 8 stay in this browser until you clear them.</li>
-        <li>With an account, they are saved for 30 days. You can turn that off or delete them.</li>
+        <li>There are no accounts, and Trace doesn't store your questions on its server. Your last 8 stay in this browser until you clear them.</li>
       </ul>
 
       <h2>Source</h2>

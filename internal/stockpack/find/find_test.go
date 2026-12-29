@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnruge/trace/internal/core/accounts"
 	"github.com/johnruge/trace/internal/core/fetch"
 	"github.com/johnruge/trace/internal/core/httpapi"
 	"github.com/johnruge/trace/internal/stockpack/ask"
@@ -253,8 +252,7 @@ func TestChoosingFilings(t *testing.T) {
 func TestOverHTTP(t *testing.T) {
 	t.Parallel()
 	s := service(t, &sectest.SEC{})
-	people := &accounts.Accounts{DB: s.Library.DB}
-	h, err := httpapi.New(httpapi.Config{Accounts: people, Origin: s.Origin, Log: s.Log, Packs: []func(*httpapi.Routes){s.Routes(people)}})
+	h, err := httpapi.New(httpapi.Config{Origin: s.Origin, Log: s.Log, Packs: []func(*httpapi.Routes){s.Routes()}})
 	if err != nil {
 		t.Fatal(err)
 	}

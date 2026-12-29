@@ -57,7 +57,6 @@ which it already knows, and refuses when anything is unclear
 | `internal/stockpack/sec` | Talks to the SEC, finds companies by name, cleans filings |
 | `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used until there are prices. [How well it does](move-report.md) on invented examples. |
 | `internal/core/httpapi` | Who is asking, the public list, limits. Knows nothing about stocks. |
-| `internal/core/accounts` | Optional accounts and saved questions |
 | `internal/core/mcp` | The standard way for AI apps to call a tool |
 | `internal/core/fetch` | Safe downloads: allowed sites only, one shared speed limit |
 | `internal/core/quote` | Finds a quote in a text. Not used right now. |
@@ -67,14 +66,13 @@ which it already knows, and refuses when anything is unclear
 
 ## Limits
 
-| What | Without an account | With one | Whole site |
-|---|---|---|---|
-| Searches | 30 a minute | 120 a minute | 4 large texts at once |
-| Reading documents | 60 a minute | 240 a minute | |
-| New downloads | 150 an hour | 600 an hour | 2 at once; 5,000 SEC requests and 2 GB a day |
-| New accounts | 3 a day | | 500 a day |
+| What | One visitor | Whole site |
+|---|---|---|
+| Searches | 30 a minute | 4 large texts at once |
+| Reading documents | 60 a minute | |
+| New downloads | 150 an hour | 2 at once; 5,000 SEC requests and 2 GB a day |
 
-One visitor can use at most a tenth of the site's day, or a quarter with an account.
+A visitor is one internet address. Each can use at most a tenth of the site's day.
 The site's daily limits are settings (`.env.example`) and are kept in the database,
 so a restart doesn't reset them. Keeping companies ready doesn't count towards them.
 All downloads together stay under 5 requests a second, as the SEC asks.
@@ -114,6 +112,7 @@ migration must also work with the version before it.
 ## What comes next
 
 Trace had an AI part that wrote answers. It was removed on purpose: see decision 11.
-Its tables are still in the database and can go in a later release.
+Accounts were removed too: see decision 22. The tables of both are still in the
+database and can go in a later release.
 
 The tasks and the decisions they wait for are in [the plan](plan.md).

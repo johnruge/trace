@@ -101,9 +101,6 @@ export type DocumentPart = {
   text: string;
 };
 
-export type Account = { signedIn: false } | { signedIn: true; saveQuestions: boolean };
-export type SavedQuestion = { id: number; q: string; askedAt: string; pinned: boolean };
-
 export class ApiError extends Error {
   code: string;
   status: number; // 0 if there was no reply at all
@@ -116,15 +113,10 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, {
-      method,
-      signal,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    res = await fetch(path, { signal });
   } catch {
     if (signal?.aborted) throw new ApiError("cancelled", "Cancelled.");
     throw new ApiError("offline", "Can't reach Trace. Check your connection and try again.");
@@ -139,7 +131,7 @@ async function call<T>(method: string, path: string, body?: unknown, signal?: Ab
     );
   }
   try {
-    return (res.status === 204 ? undefined : await res.json()) as T;
+    return (await res.json()) as T;
   } catch {
     throw signal?.aborted
       ? new ApiError("cancelled", "Cancelled.")
@@ -149,20 +141,8 @@ async function call<T>(method: string, path: string, body?: unknown, signal?: Ab
 
 export const api = {
   understand: (q: string, signal: AbortSignal) =>
-    call<{ understood: Understood }>("GET", `/api/understand?${new URLSearchParams({ q })}`, undefined, signal),
-  find: (q: string, signal: AbortSignal) => call<Reply>("GET", `/api/find?${new URLSearchParams({ q })}`, undefined, signal),
+    get<{ understood: Understood }>(`/api/understand?${new URLSearchParams({ q })}`, signal),
+  find: (q: string, signal: AbortSignal) => get<Reply>(`/api/find?${new URLSearchParams({ q })}`, signal),
   document: (id: number, start: number, max: number, signal?: AbortSignal) =>
-    call<DocumentPart>("GET", `/api/documents/${id}?start=${start}&max=${max}`, undefined, signal),
-
-  account: () => call<Account>("GET", "/api/account"),
-  createAccount: () => call<{ key: string }>("POST", "/api/account"),
-  setSaving: (saveQuestions: boolean) => call<void>("PATCH", "/api/account", { saveQuestions }),
-  deleteAccount: () => call<void>("DELETE", "/api/account"),
-  login: (key: string) => call<void>("POST", "/api/login", { key }),
-  logout: () => call<void>("POST", "/api/logout"),
-
-  questions: () => call<{ questions: SavedQuestion[] | null }>("GET", "/api/questions"),
-  pin: (id: number, pinned: boolean) => call<void>("PATCH", `/api/questions/${id}`, { pinned }),
-  deleteQuestion: (id: number) => call<void>("DELETE", `/api/questions/${id}`),
-  deleteQuestions: () => call<void>("DELETE", "/api/questions"),
+    get<DocumentPart>(`/api/documents/${id}?start=${start}&max=${max}`, signal),
 };

@@ -11,20 +11,16 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
-
-	"github.com/johnruge/trace/internal/core/accounts"
 )
 
-// public is every address that works without an account. Anything else asks for
-// one, even if whoever adds it forgets to think about it. Each of these needs its
-// own limit on how often it can be used.
+// public is every address the site has. Nobody logs in, so everything here is open
+// to everyone. The server won't start with an address that isn't listed, so none
+// is opened by accident. Each needs its own limit on how often it can be used.
 var public = []string{
 	"GET /api/health",
-	"POST /api/login",
-	"GET /api/account",
-	"POST /api/account",
 	"GET /api/understand",
 	"GET /api/find",
 	"GET /api/documents/{id}",
@@ -40,7 +36,6 @@ var public = []string{
 const overall = 300
 
 type Config struct {
-	Accounts *accounts.Accounts
 	// Origin is the site's own address, such as https://trace.example.
 	Origin *url.URL
 	Log    *slog.Logger
@@ -52,11 +47,11 @@ type Config struct {
 
 // Routes is where packs add their addresses.
 type Routes struct {
-	root, private *http.ServeMux
-	problems      []error
+	root     *http.ServeMux
+	problems []error
 }
 
-// Public adds an address that needs no account. It must be on the public list.
+// Public adds an address that anyone may use. It must be on the public list.
 func (r *Routes) Public(pattern string, h http.HandlerFunc) {
 	if !slices.Contains(public, pattern) {
 		r.problems = append(r.problems, fmt.Errorf("%q is not on the public list", pattern))
@@ -65,28 +60,15 @@ func (r *Routes) Public(pattern string, h http.HandlerFunc) {
 	r.root.HandleFunc(pattern, h)
 }
 
-// Private adds an address that needs an account.
-func (r *Routes) Private(pattern string, h http.HandlerFunc) { r.private.HandleFunc(pattern, h) }
-
-type server struct {
-	Config
-	cookie string
-	secure bool
-}
+type server struct{ Config }
 
 func New(cfg Config) (http.Handler, error) {
-	s := &server{Config: cfg, cookie: "trace_session"}
-	if cfg.Origin.Scheme == "https" {
-		// Browsers accept the __Host- prefix only on a secure, host-only cookie.
-		s.cookie, s.secure = "__Host-trace_session", true
-	}
-	routes := &Routes{root: http.NewServeMux(), private: http.NewServeMux()}
-	routes.root.Handle("/", needAccount(routes.private))
-	routes.Private("/", func(w http.ResponseWriter, _ *http.Request) {
+	s := &server{Config: cfg}
+	routes := &Routes{root: http.NewServeMux()}
+	routes.root.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		Error(w, http.StatusNotFound, "not_found", "There is nothing here.")
 	})
 	routes.Public("GET /api/health", s.health)
-	s.accountRoutes(routes)
 	for _, add := range cfg.Packs {
 		add(routes)
 	}
@@ -102,7 +84,7 @@ func New(cfg Config) (http.Handler, error) {
 		Error(w, http.StatusForbidden, "cross_site", "This request came from another site.")
 	}))
 
-	h := s.identify(routes.root)
+	h := identify(routes.root)
 	h = limitBody(h)
 	h = sameSite.Handler(h)
 	h = NewLimiter(overall, time.Minute).wrap(h)
@@ -111,10 +93,7 @@ func New(cfg Config) (http.Handler, error) {
 
 // Visitor is who is asking.
 type Visitor struct {
-	// Key counts towards limits: the account, or else the address.
-	Key     string
-	Address string            // also counted for those with an account, who can make several
-	Account *accounts.Account // nil without one
+	Key string // their address, which limits are counted by
 	// Passive means no person or agent chose to send this request: another website
 	// did, or a browser that is guessing what comes next.
 	Passive bool
@@ -127,42 +106,12 @@ func VisitorOf(r *http.Request) Visitor {
 	return v
 }
 
-// identify finds the visitor's account from a key sent by a program, or from the
-// browser's cookie. Having none is fine.
-func (s *server) identify(next http.Handler) http.Handler {
+func identify(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		v := Visitor{Key: clientKey(r), Address: clientKey(r)}
 		site := r.Header.Get("Sec-Fetch-Site")
-		v.Passive = site == "cross-site" || site == "same-site" || strings.Contains(r.Header.Get("Sec-Purpose"), "prefetch")
-		var acc accounts.Account
-		err := accounts.ErrWrongKey
-		key, sentKey := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if sentKey {
-			acc, err = s.Accounts.ByKey(r.Context(), key)
-		} else if c, noCookie := r.Cookie(s.cookie); noCookie == nil && c.Value != "" {
-			acc, err = s.Accounts.BySession(r.Context(), c.Value)
-		}
-		switch {
-		case err == nil:
-			v.Key, v.Account = fmt.Sprintf("account %d", acc.ID), &acc
-		case !errors.Is(err, accounts.ErrWrongKey):
-			Internal(w, r, s.Log, err)
-			return
-		case sentKey: // better to say so than to quietly give lower limits
-			Error(w, http.StatusUnauthorized, "wrong_key", "No account has this key.")
-			return
-		}
+		v := Visitor{Key: clientKey(r),
+			Passive: site == "cross-site" || site == "same-site" || strings.Contains(r.Header.Get("Sec-Purpose"), "prefetch")}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), visitorKey{}, v)))
-	})
-}
-
-func needAccount(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if VisitorOf(r).Account == nil {
-			Error(w, http.StatusUnauthorized, "account_needed", "This needs an account.")
-			return
-		}
-		next.ServeHTTP(w, r)
 	})
 }
 
@@ -209,7 +158,7 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // logAndRecover logs the outcome of each request, never what was asked: not the
-// question in its address, its body or its cookies.
+// question in its address or its body.
 func (s *server) logAndRecover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -233,15 +182,13 @@ func (s *server) logAndRecover(next http.Handler) http.Handler {
 	})
 }
 
-// Read decodes a small JSON body, replying with an error if it can't.
-func Read(w http.ResponseWriter, r *http.Request, into any) bool {
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if err := d.Decode(into); err != nil {
-		Error(w, http.StatusBadRequest, "bad_request", "The request wasn't understood.")
-		return false
+// PathID reads the number in an address such as /api/documents/12.
+func PathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		Error(w, http.StatusNotFound, "not_found", "There is nothing here.")
 	}
-	return true
+	return id, err == nil
 }
 
 func JSON(w http.ResponseWriter, status int, v any) {

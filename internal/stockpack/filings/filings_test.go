@@ -149,37 +149,30 @@ func TestOneVisitorCantUseEveryonesDownloads(t *testing.T) {
 	if err := l.want(anyone, "more", do).Wait(t.Context()); !errors.Is(err, ErrVisitor) {
 		t.Errorf("got %v", err)
 	}
-	for _, v := range []Visitor{{Key: "someone else"}, {Key: "someone", Member: true}} {
-		if err := l.want(v, "more", do).Wait(t.Context()); err != nil {
-			t.Errorf("%+v: %v", v, err)
-		}
+	if err := l.want(Visitor{Key: "someone else"}, "more", do).Wait(t.Context()); err != nil {
+		t.Errorf("someone else: %v", err)
 	}
 }
 
 func TestOneVisitorsShare(t *testing.T) {
 	t.Parallel()
 	limits := plenty
-	limits.Requests = 100 // so a guest may cause 10, and a member 25
+	limits.Requests = 100 // so one visitor may cause 10
 	l := library(t, &sectest.SEC{}, limits)
-	for i, v := range []Visitor{{Key: "guest"}, {Key: "account 1", Address: "home", Member: true}} {
-		var err error
-		for n := 0; err == nil && n < 60; n++ {
-			err = l.want(v, fmt.Sprint(i, n), func(ctx context.Context) error {
-				_, err := l.SEC.List(ctx, 1)
-				return err
-			}).Wait(t.Context())
-		}
-		if !errors.Is(err, ErrVisitor) {
-			t.Errorf("%s: %v", v.Key, err)
-		}
+	var err error
+	for n := 0; err == nil && n < 60; n++ {
+		err = l.want(Visitor{Key: "greedy"}, fmt.Sprint(n), func(ctx context.Context) error {
+			_, err := l.SEC.List(ctx, 1)
+			return err
+		}).Wait(t.Context())
 	}
-	if n := count(t, l, "requests"); n != 10+25 {
+	if !errors.Is(err, ErrVisitor) {
+		t.Errorf("greedy: %v", err)
+	}
+	if n := count(t, l, "requests"); n != 10 {
 		t.Errorf("used %d of the site's requests", n)
 	}
 	nothing := func(context.Context) error { return nil }
-	if err := l.want(Visitor{Key: "account 2", Address: "home", Member: true}, "x", nothing).Wait(t.Context()); !errors.Is(err, ErrVisitor) {
-		t.Errorf("a second account got more: %v", err)
-	}
 
 	// Nobody can fill the line alone.
 	hold := make(chan struct{})

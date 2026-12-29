@@ -49,15 +49,11 @@ func TestRunServesTheWholeSite(t *testing.T) {
 		t.Fatalf("no address in %q", first)
 	}
 
-	var session *http.Cookie
 	ask := func(method, path, body string, status int, contains string) {
 		t.Helper()
 		r, err := http.NewRequestWithContext(t.Context(), method, "http://"+line.Addr+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
-		}
-		if session != nil {
-			r.AddCookie(session)
 		}
 		res, err := http.DefaultClient.Do(r)
 		if err != nil {
@@ -68,21 +64,16 @@ func TestRunServesTheWholeSite(t *testing.T) {
 		if res.StatusCode != status || !strings.Contains(string(got), contains) {
 			t.Errorf("%s %s: got %d %s, want %d with %q", method, path, res.StatusCode, got, status, contains)
 		}
-		if c := res.Cookies(); len(c) > 0 {
-			session = c[0]
-		}
 	}
 
 	ask("GET", "/api/health", "", 204, "")
-	ask("GET", "/api/questions", "", 401, "account_needed")
+	ask("GET", "/api/nothing", "", 404, "not_found")
 	// Each answer below comes from a different part of the program.
 	ask("GET", "/api/find?q=has+Demo+Motors+changed+leadership+recently", "", 200, "Dana Example")
 	ask("GET", "/api/documents/1", "", 200, "Demo Motors")
 	ask("GET", "/llms.txt", "", 200, "http://localhost:8080")
 	ask("GET", "/mcp", "", 405, "")
-	ask("POST", "/api/account", "", 201, "trace_")
 	ask("GET", "/api/find?q=DEMO+revenue", "", 200, "Revenues")
-	ask("GET", "/api/questions", "", 200, "DEMO revenue")
 
 	stop()
 	select {

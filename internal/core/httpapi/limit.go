@@ -78,12 +78,8 @@ func (l *Limiter) wrap(next http.Handler) http.Handler {
 
 // SlowDown is the reply to someone who has used up their allowance.
 func SlowDown(w http.ResponseWriter, per time.Duration) {
-	w.Header().Set("Retry-After", strconv.Itoa(int(min(per, time.Hour).Seconds())))
-	message := "Too many requests. Wait a minute and try again."
-	if per > time.Hour {
-		message = "Too many tries. Try again tomorrow."
-	}
-	Error(w, http.StatusTooManyRequests, "slow_down", message)
+	w.Header().Set("Retry-After", strconv.Itoa(int(per.Seconds())))
+	Error(w, http.StatusTooManyRequests, "slow_down", "Too many requests. Wait a minute and try again.")
 }
 
 // clientKey identifies the visitor. Only Caddy can reach this server, and Caddy

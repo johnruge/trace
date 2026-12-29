@@ -1,30 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { AboutPage } from "./AboutPage.tsx";
-import { AccountPage } from "./AccountPage.tsx";
 import { AgentsPage } from "./AgentsPage.tsx";
 import { readAddress } from "./address.ts";
-import { type Account, api } from "./api.ts";
 import { DocumentPage } from "./DocumentPage.tsx";
 import { FindPage } from "./FindPage.tsx";
 import { Link, useAddress } from "./navigation.tsx";
 import { useTitle } from "./parts.tsx";
 
-// null until the server has said whether this browser is signed in.
-export type AccountState = Account | "unreachable" | null;
-
 export function App() {
   useAddress();
   const page = readAddress(location.pathname, location.search);
-  const [account, setAccount] = useState<AccountState>(null);
-  // Kept here so that moving to another page can't lose a key that is shown only once.
-  const [newKey, setNewKey] = useState("");
   const main = useRef<HTMLElement>(null);
-
-  const checkAccount = useCallback(
-    () => api.account().then(setAccount, () => setAccount("unreachable")),
-    [],
-  );
-  useEffect(() => void checkAccount(), [checkAccount]);
 
   // Moving to another page doesn't reload, so screen readers must be taken there.
   // The empty search page moves to its own input instead.
@@ -45,18 +31,14 @@ export function App() {
         </nav>
       </header>
       <main ref={main} tabIndex={-1} className={page.name}>
-        {page.name === "find" && <FindPage q={page.q} account={account} />}
+        {page.name === "find" && <FindPage q={page.q} />}
         {page.name === "document" && <DocumentPage key={`${page.id} ${page.range?.start} ${page.range?.end}`} page={page} />}
-        {page.name === "account" && <AccountPage account={account} checkAccount={checkAccount} newKey={newKey} setNewKey={setNewKey} />}
         {page.name === "about" && <AboutPage />}
         {page.name === "agents" && <AgentsPage />}
         {page.name === "missing" && <MissingPage />}
       </main>
       <footer>
-        <p>
-          Source: U.S. SEC EDGAR. Not affiliated with the SEC. Not investment advice. Can miss filings; check the original.{" "}
-          <Link href="/account">Account</Link>
-        </p>
+        <p>Source: U.S. SEC EDGAR. Not affiliated with the SEC. Not investment advice. Can miss filings; check the original.</p>
       </footer>
     </>
   );

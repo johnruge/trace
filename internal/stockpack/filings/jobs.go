@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,11 +28,10 @@ const (
 	atOnce    = 2   // downloads for visitors at the same time
 	mayWait   = 40  // and how many can be in line
 	perHour   = 150 // new downloads for one visitor
-	forMember = 4   // times as many with an account
 	linePlace = 12  // places in the line for one visitor. A question can need 10.
 
 	// One visitor may use this part of the site's day, so there is some for others.
-	guestShare, memberShare = 0.1, 0.25
+	share = 0.1
 
 	// One download is one list, one company's figures, or one filing with its
 	// press releases.
@@ -53,9 +51,7 @@ var (
 
 // Visitor is who a download is for.
 type Visitor struct {
-	Key       string // an address or an account
-	Address   string // the same as Key for those without an account
-	Member    bool   // has an account
+	Key       string // their address
 	SavedOnly bool   // may not cause downloads
 }
 
@@ -85,8 +81,7 @@ type jobs struct {
 	ctx      context.Context
 	slots    chan struct{}
 	visitors atomic.Int32 // jobs for visitors, waiting or running
-	guests   *httpapi.Limiter
-	members  *httpapi.Limiter
+	hourly   *httpapi.Limiter
 
 	mu      sync.Mutex
 	running map[string]*Job
@@ -109,7 +104,7 @@ type failure struct {
 
 func newJobs(ctx context.Context) jobs {
 	return jobs{ctx: ctx, slots: make(chan struct{}, atOnce), running: map[string]*Job{}, failed: map[string]failure{}, used: map[string]*use{},
-		guests: httpapi.NewLimiter(perHour, time.Hour), members: httpapi.NewLimiter(perHour*forMember, time.Hour)}
+		hourly: httpapi.NewLimiter(perHour, time.Hour)}
 }
 
 // want starts a download for a visitor, unless one with this name is running or
@@ -124,44 +119,30 @@ func (l *Library) want(v Visitor, name string, do func(context.Context) error) *
 	if f, ok := w.failed[name]; ok && time.Now().Before(f.until) {
 		return finished(f.err)
 	}
-	allowance, share := w.guests, guestShare
-	if v.Member {
-		allowance, share = w.members, memberShare
-	}
-	// Someone with several accounts is still one address.
-	mine := []*use{l.useOf(v.Key)}
-	if v.Address != "" && v.Address != v.Key {
-		mine = append(mine, l.useOf(v.Address))
-	}
-	over := func(u *use) bool {
-		return v.Key != siteKey && (float64(u.requests) >= share*float64(l.limits.Requests) || float64(u.bytes) >= share*float64(l.limits.Bytes))
-	}
+	mine := l.useOf(v.Key)
+	over := v.Key != siteKey && (float64(mine.requests) >= share*float64(l.limits.Requests) || float64(mine.bytes) >= share*float64(l.limits.Bytes))
 	switch {
 	case v.SavedOnly || l.limits.Off:
 		return finished(ErrOff)
 	case time.Now().Before(w.paused):
 		return finished(fetch.ErrRefused)
-	case w.visitors.Load() >= mayWait, slices.ContainsFunc(mine, func(u *use) bool { return u.waiting >= linePlace }):
+	case w.visitors.Load() >= mayWait, mine.waiting >= linePlace:
 		return finished(ErrBusy)
-	case slices.ContainsFunc(mine, over), !allowance.Allow(v.Key), len(mine) > 1 && !allowance.Allow("at "+v.Address):
+	case over, !w.hourly.Allow(v.Key):
 		return finished(ErrVisitor)
 	}
-	for _, u := range mine {
-		u.waiting++
-	}
+	mine.waiting++
 	j := &Job{done: make(chan struct{})}
 	w.running[name] = j
 	w.visitors.Add(1)
 	go func() {
 		w.slots <- struct{}{}
-		l.run(j, name, &spending{lib: l, visitors: mine}, do)
+		l.run(j, name, &spending{lib: l, visitor: mine}, do)
 		<-w.slots
 		w.visitors.Add(-1)
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		for _, u := range mine {
-			u.waiting--
-		}
+		mine.waiting--
 	}()
 	return j
 }
@@ -272,7 +253,7 @@ var errJobBudget = errors.New("the filing has too many or too large files")
 // spending counts one job, and for visitors also the whole site's day.
 type spending struct {
 	lib             *Library
-	visitors        []*use // empty for KeepReady
+	visitor         *use // nil for KeepReady
 	requests, bytes int64
 }
 
@@ -280,7 +261,7 @@ func (s *spending) Spend(ctx context.Context) error {
 	if s.requests++; s.requests > jobRequests {
 		return fmt.Errorf("%w: %w", fetch.ErrBudget, errJobBudget)
 	}
-	if s.visitors == nil {
+	if s.visitor == nil {
 		return nil
 	}
 	s.count(1, 0)
@@ -298,7 +279,7 @@ func (s *spending) Spend(ctx context.Context) error {
 }
 
 func (s *spending) Received(ctx context.Context, bytes int64) error {
-	if s.visitors != nil {
+	if s.visitor != nil {
 		s.count(0, bytes)
 		if _, err := s.lib.DB.Exec(ctx, `UPDATE fetch_budget SET bytes = bytes + $1 WHERE day = current_date`, bytes); err != nil {
 			return fmt.Errorf("count download: %w", err)
@@ -313,10 +294,8 @@ func (s *spending) Received(ctx context.Context, bytes int64) error {
 func (s *spending) count(requests, bytes int64) {
 	s.lib.work.mu.Lock()
 	defer s.lib.work.mu.Unlock()
-	for _, u := range s.visitors {
-		u.requests += requests
-		u.bytes += bytes
-	}
+	s.visitor.requests += requests
+	s.visitor.bytes += bytes
 }
 
 // TooLarge reports whether a filing will never be saved, because of its size.

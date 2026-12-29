@@ -1,6 +1,7 @@
 // Command score asks a running Trace the questions in key.json and counts how many
 // answers are right. Six readers made the key from the filings themselves, without
-// seeing what Trace says. Set TRACE_KEY to an account's key to go faster.
+// seeing what Trace says. It waits whenever it reaches the limit on searches, so it
+// takes several minutes.
 //
 //	go run ./cmd/score http://localhost:8080
 package main
@@ -192,9 +193,6 @@ func find(base, question string) (r reply, err error) {
 		req, err := http.NewRequest("GET", base+"/api/find?"+url.Values{"q": {question}, "limit": {"10"}}.Encode(), nil)
 		if err != nil {
 			return r, err
-		}
-		if key := os.Getenv("TRACE_KEY"); key != "" {
-			req.Header.Set("Authorization", "Bearer "+key)
 		}
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
