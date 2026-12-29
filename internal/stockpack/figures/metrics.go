@@ -32,9 +32,10 @@ const contractRevenue = "RevenueFromContractWithCustomerExcludingAssessedTax"
 var metrics = []metric{
 	{"revenue", "Revenue", flow, []tagName{
 		{"Revenues", ""},
+		// For a lender this is the total, and customer contracts are only part of it.
+		{"RevenuesNetOfInterestExpense", "net of interest expense"},
 		{contractRevenue, ""},
 		{"RevenueFromContractWithCustomerIncludingAssessedTax", "including sales taxes"},
-		{"RevenuesNetOfInterestExpense", "net of interest expense"},
 		{"SalesRevenueNet", ""}}},
 	{"net_income", "Net income", flow, []tagName{
 		{"NetIncomeLoss", ""}, {"ProfitLoss", "including minority interests"}}},

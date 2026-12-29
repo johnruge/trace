@@ -34,6 +34,8 @@ test("figures are never rounded", () => {
     ["950000", "USD", "$950,000", "$950,000"],
     ["0", "USD", "$0", "$0"],
     ["0.39", "USD/shares", "$0.39 per share", "$0.39 per share"],
+    ["4.1", "USD/shares", "$4.10 per share", "$4.10 per share"],
+    ["5", "USD/shares", "$5.00 per share", "$5.00 per share"],
     ["-1.20", "USD/shares", "-$1.20 per share", "-$1.20 per share"],
     ["3210000000", "shares", "3,210 million shares", "3,210,000,000 shares"],
     ["99999999999999999999", "EUR", "99,999,999,999,999,999,999 EUR", "99,999,999,999,999,999,999 EUR"],

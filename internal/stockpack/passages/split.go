@@ -9,7 +9,7 @@ import (
 
 const (
 	maxPassage   = 1000 // bytes
-	smallPassage = 300  // shorter ones are joined to what follows
+	smallPassage = 300  // shorter ones are joined to what follows, and so are lists
 )
 
 // span is a range of bytes in the text.
@@ -20,7 +20,8 @@ type span struct{ start, end int }
 func split(text string, start, end int) []span {
 	var out []span
 	var cur span
-	body := false // cur has more than headings
+	body := false   // cur has more than headings
+	points := false // the last paragraph was a point in a list
 	flush := func() {
 		if cur.end > cur.start {
 			out = append(out, cur)
@@ -44,7 +45,11 @@ func split(text string, start, end int) []span {
 			continue
 		}
 		heading := isHeading(text[p.start:p.end])
-		if cur.end > cur.start && cur.end-cur.start < smallPassage && !(heading && body) &&
+		// The points of a list belong together: revenue without the profit under it
+		// is half an answer.
+		list := isPoint(text[p.start:p.end]) && (points || strings.HasSuffix(text[cur.start:cur.end], ":"))
+		points = isPoint(text[p.start:p.end])
+		if cur.end > cur.start && (cur.end-cur.start < smallPassage || list) && !(heading && body) &&
 			(p.end-cur.start <= maxPassage || !body) {
 			cur.end = p.end
 		} else {
@@ -95,7 +100,11 @@ func isFurniture(paragraph string) bool {
 	return len(paragraph) < 160 && furniture.MatchString(paragraph)
 }
 
+func isPoint(s string) bool {
+	return strings.HasPrefix(s, "•") || strings.HasPrefix(s, "●") || strings.HasPrefix(s, "▪") || strings.HasPrefix(s, "◦") || strings.HasPrefix(s, "·")
+}
+
 // isHeading guesses: a short line that doesn't end like a sentence.
 func isHeading(s string) bool {
-	return len(s) < 150 && !strings.Contains(s, "\n") && !strings.HasSuffix(s, ".") && !strings.HasSuffix(s, ";")
+	return len(s) < 150 && !isPoint(s) && !strings.Contains(s, "\n") && !strings.HasSuffix(s, ".") && !strings.HasSuffix(s, ";")
 }

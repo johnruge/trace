@@ -81,7 +81,9 @@ export function formatFigure(value: string, unit: string): { big: string; exact:
     if (unit === "pure") return `${sign}${number}${scale}`;
     return `${sign}${number}${scale} ${unit}`;
   };
-  const exact = dress(commas(digits) + (fraction && `.${fraction}`));
+  // Dollars and cents: $4.10, not $4.1.
+  const cents = unit === "USD/shares" ? fraction.padEnd(2, "0") : fraction;
+  const exact = dress(commas(digits) + (cents && `.${cents}`));
 
   // Companies report in millions or thousands. If more digits than that would be
   // needed, the full number is clearer.

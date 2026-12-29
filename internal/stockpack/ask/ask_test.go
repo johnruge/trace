@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,8 +99,10 @@ func brief(q Question) string {
 		add(q.Company.Ticker)
 	}
 	add(q.Topic)
-	if q.Figure != "" {
-		add("=" + q.Figure)
+	if q.Topic != "earnings" { // that always means the same four
+		for _, id := range q.Figures {
+			add("=" + id)
+		}
 	}
 	add(q.Form)
 	add(q.Item)
@@ -176,7 +179,7 @@ func TestSuggestionsAreReadBackTheSame(t *testing.T) {
 		if len(q.Words) > 0 && q.Period != nil && q.Topic == "" && q.Figure == "" {
 			q.Period, again.Period = nil, nil // without the words, dates can only mean when it was filed
 		}
-		if again.Company == nil || *again.Company != tesla || again.Topic != q.Topic || again.Figure != q.Figure || again.Form != q.Form ||
+		if again.Company == nil || *again.Company != tesla || again.Topic != q.Topic || again.Figure != q.Figure || len(q.Words) == 0 && q.Code == "" && !slices.Equal(again.Figures, q.Figures) || again.Form != q.Form ||
 			again.Item != q.Item || fmt.Sprint(period(again)) != fmt.Sprint(period(q)) {
 			t.Errorf("%q\n became %q\n was %s\n now %s", question, s.Q, brief(q), brief(again))
 		}

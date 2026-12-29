@@ -3,9 +3,31 @@
 Name one company, say what you want to know, and add a time if you like. Trace
 reads the question with fixed rules, not AI, and shows how it was read.
 
+## What Trace is good at
+
+Two kinds of question, which are measured against an answer key with `make score`:
+
+- **What did a company report?** `Microsoft earnings last quarter` gives revenue,
+  operating income, net income and earnings per share in one reply, each with the year
+  before, and what the company said about them. `Ford revenue, net income and EPS 2025`
+  works too. A number that wasn't found is listed as missing.
+- **What did it officially announce?** Changes of officers and directors, dividends, share
+  buybacks, new debt, guidance and shareholder votes.
+
+The other topics below still work, but their results are marked as leads (`lead` in the
+web API): places to start reading, which can leave out something important. That includes
+acquisitions, where most of the news is outside the sections Trace can rely on.
+
+## How to write it
+
+Write it as you would say it: `What did Costco earn last quarter?` or `Which executives
+left Tesla in the second half of 2026?`. Extra words rarely hurt. "Versus a year ago"
+isn't needed, because each figure comes with the one from a year before.
+
 - **Company:** a name (`Tesla`), a ticker (`TSLA`), or `$NOW` when the ticker is also a word.
 - **Form:** `8-K` (news), `10-Q` (quarter) or `10-K` (year). An 8-K section number such as `5.02` works too.
-- **Time:** `2024`, `Q3 2024`, `fiscal 2024`, `since March`, `last quarter`, `Oct 29, 2024`, `from 2021 to 2023`.
+- **Time:** `2024`, `Q3 2024`, `fiscal 2024`, `since March`, `last quarter`, `Oct 29, 2024`, `from 2021 to 2023`,
+  `second half of 2026`.
   Without one, the newest comes first. "Recently" means the last 90 days, or the newest report for figures, 10-Ks and 10-Qs.
 - **Anything else** is searched for as words: `Apple 10-K supply chain risks`.
 
@@ -69,6 +91,10 @@ looked up by the time they cover, never by when they were filed.
 | equity | Shareholders' equity | `Tesla shareholders' equity` |
 | inventory | Inventory | `Target inventory` |
 | shares | Shares outstanding | `Apple shares outstanding` |
+
+Only some reports have every figure. A company never says its fourth quarter's earnings
+per share in the machine-readable data, so Trace reads that from the results
+announcement, and only when the numbers there agree with what is already known.
 
 `Tesla energy storage revenue` shows passages, not a figure: the reported total is for the whole company.
 

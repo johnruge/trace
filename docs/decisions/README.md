@@ -111,3 +111,25 @@ People need to see tables as the company laid them out. The saved file is cleane
 of scripts, images and links, and then shown in a frame where the browser allows
 nothing to run or load. The cost: logos are missing. The plain text is one click
 away, and is what positions are counted in.
+
+## 19. Announced numbers are recognized by last year's
+Results are announced days or weeks before the report with machine-readable figures.
+The announcement's tables have no tags, and every company names its rows differently.
+But they show last year's number beside the new one, and last year's is already known.
+So a row with exactly that number is the right one. If two rows disagree, or a column
+can't be explained, Trace says the number is missing. The cost: some announcements
+can't be read until the report is out, about one number in five.
+
+Checked against the later reports of 173 companies. On the last 73, which the rules had
+never seen, 5 of 418 numbers were wrong at first, from two mistakes that are now fixed.
+So a new layout can still fool it, in perhaps 1 of 100. That is why each number comes
+with its row, and is marked `announced` until the report replaces it. **Reconsider** if
+that isn't rare enough: then the report should be the only source.
+
+## 20. Two kinds of question come first
+Trace was measured on 36 large companies. It does well on what a company reported, and
+on news that has its own 8-K section, such as new directors and debt. It does badly on
+acquisitions, which are mostly mentioned inside other announcements. So the page, the
+docs and the descriptions for agents lead with the first two. Other topics still work,
+but their results are marked as leads. The cost: more kinds of answer to explain.
+**Reconsider** when a topic is measured and does well, or when leads turn out to mislead.

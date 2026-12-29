@@ -21,6 +21,8 @@ type SEC struct {
 	// Today is when the invented company's newest filings are from. Tests leave it
 	// empty for a fixed day.
 	Today time.Time
+	// Plain leaves the table out of results announcements.
+	Plain bool
 
 	mu   sync.Mutex
 	urls []string
@@ -119,18 +121,27 @@ func (s *SEC) Filings() []Filing {
 		if end.Month() == time.December {
 			wait, form, main = 50, "10-K", annual
 		}
-		filed := end.AddDate(0, 0, wait)
+		filed, announced := end.AddDate(0, 0, wait), end.AddDate(0, 0, 25)
+		number := n
+		if filed.After(today) {
+			number = -1 // newer than the newest report
+		}
+		if !announced.After(today) {
+			out = append(out, Filing{Form: "8-K", Filed: announced.Format(time.DateOnly), Report: announced.Format(time.DateOnly), Items: "2.02,9.01", main: results, release: announce(end, number)})
+		}
 		if filed.After(today) {
 			continue
 		}
 		day := end.Format(time.DateOnly)
 		out = append(out,
-			Filing{Form: form, Filed: filed.Format(time.DateOnly), Report: day, main: strings.ReplaceAll(main, "PERIOD", end.Format("January 2, 2006")), quarter: n, end: end},
-			Filing{Form: "8-K", Filed: end.AddDate(0, 0, 25).Format(time.DateOnly), Report: end.AddDate(0, 0, 25).Format(time.DateOnly), Items: "2.02,9.01", main: results, release: release})
+			Filing{Form: form, Filed: filed.Format(time.DateOnly), Report: day, main: strings.ReplaceAll(main, "PERIOD", end.Format("January 2, 2006")), quarter: n, end: end})
 		n++
 	}
 	slices.SortStableFunc(out, func(a, b Filing) int { return strings.Compare(b.Filed, a.Filed) })
 	for i := range out {
+		if s.Plain && out[i].main == results {
+			out[i].release, _, _ = strings.Cut(out[i].release, "<table>")
+		}
 		out[i].Accession = fmt.Sprintf("0000000001-26-%06d", 100-i)
 	}
 	return out
@@ -152,18 +163,53 @@ func list(filings []Filing) string {
 // quarters before its newest report.
 func Revenue(quartersAgo int) int64 { return 4_100_000_000 - int64(quartersAgo)*150_000_000 }
 
+// NetIncome is its net income for the same quarter, and Shares how many shares it
+// has.
+func NetIncome(quartersAgo int) int64 { return Revenue(quartersAgo) / 10 }
+
+const Shares = 100_000_000
+
+// announce is a results announcement: the news, then a table in millions with the
+// year before beside each number.
+func announce(end time.Time, quartersAgo int) string {
+	now, before := quartersAgo, quartersAgo+4
+	return strings.NewReplacer( // the longer of two names comes first
+		"PERIOD", end.Format("January 2, 2006"), "DAY", end.Format("January 2"),
+		"YEAR", fmt.Sprint(end.Year()), "REVENUE_BEFORE", millions(Revenue(before)), "REVENUE", millions(Revenue(now)),
+		"INCOME_BEFORE", millions(NetIncome(before)), "INCOME", millions(NetIncome(now)),
+		"EPS_BEFORE", perShare(before), "EPS", perShare(now), "BEFORE", fmt.Sprint(end.Year()-1),
+	).Replace(announcement)
+}
+
+func millions(n int64) string {
+	n /= 1_000_000
+	if n < 1000 {
+		return fmt.Sprint(n)
+	}
+	return fmt.Sprintf("%d,%03d", n/1000, n%1000)
+}
+
+func perShare(quartersAgo int) string {
+	return fmt.Sprintf("%.2f", float64(NetIncome(quartersAgo))/Shares)
+}
+
 // facts has each quarter alone in a 10-Q, and only the whole year in a 10-K, as
 // real companies report.
 func facts(filings []Filing) string {
-	revenue, cash := []map[string]any{}, []map[string]any{}
+	revenue, income, perShares, cash := []map[string]any{}, []map[string]any{}, []map[string]any{}, []map[string]any{}
 	for _, f := range filings {
 		if f.end.IsZero() {
 			continue
 		}
 		fy, fp := f.end.Year(), fmt.Sprintf("Q%d", int(f.end.Month())/3)
 		start, value := time.Date(fy, f.end.Month()-2, 1, 0, 0, 0, 0, time.UTC), Revenue(f.quarter)
-		row := func(start time.Time, value int64) map[string]any {
+		row := func(start time.Time, value any) map[string]any {
 			return map[string]any{"start": start.Format(time.DateOnly), "end": f.Report, "val": value, "accn": f.Accession, "fy": fy, "fp": fp, "form": f.Form, "filed": f.Filed}
+		}
+		add := func(start time.Time, value int64) {
+			revenue = append(revenue, row(start, value))
+			income = append(income, row(start, value/10))
+			perShares = append(perShares, row(start, json.Number(fmt.Sprintf("%.2f", float64(value/10)/Shares))))
 		}
 		january := time.Date(fy, 1, 1, 0, 0, 0, 0, time.UTC)
 		var year int64
@@ -173,19 +219,21 @@ func facts(filings []Filing) string {
 		if f.Form == "10-K" {
 			fp = "FY"
 		} else {
-			revenue = append(revenue, row(start, value))
+			add(start, value)
 		}
 		if f.Form == "10-K" || start != january {
-			revenue = append(revenue, row(january, year))
+			add(january, year)
 		}
 		cash = append(cash, map[string]any{"end": f.Report, "val": 9_000_000_000 + value, "accn": f.Accession, "fy": fy, "fp": fp, "form": f.Form, "filed": f.Filed})
 	}
 	unit := func(label string, rows []map[string]any) map[string]any {
 		return map[string]any{"label": label, "units": map[string]any{"USD": rows}}
 	}
+	eps := map[string]any{"label": "Earnings Per Share, Diluted", "units": map[string]any{"USD/shares": perShares}}
 	return encode(map[string]any{"cik": 1, "entityName": "Demo Motors, Inc.", "facts": map[string]any{"us-gaap": map[string]any{
 		"Revenues":                              unit("Revenues", revenue),
-		"NetIncomeLoss":                         unit("Net Income (Loss)", revenue), // invented: the same numbers will do
+		"NetIncomeLoss":                         unit("Net Income (Loss)", income),
+		"EarningsPerShareDiluted":               eps,
 		"CashAndCashEquivalentsAtCarryingValue": unit("Cash and Cash Equivalents", cash),
 	}}})
 }

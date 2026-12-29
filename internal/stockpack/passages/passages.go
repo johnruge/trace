@@ -24,17 +24,23 @@ type Query struct {
 }
 
 type Passage struct {
-	Start, End int     // bytes in the text
-	Section    string  // such as "8-K Item 5.02" or "10-K Item 1A"; empty if unknown
-	Why        string  // which words or section matched
-	Score      float64 // higher is better, comparable between documents
-	FromTable  bool    // a guess: several numbers and few words
-	HasJob     bool    // the sentence about a change names the job asked about
+	Start, End int // bytes in the text
+	// The whole section it is in, for 8-Ks whose section is short.
+	WholeStart, WholeEnd int
+	Section              string  // such as "8-K Item 5.02" or "10-K Item 1A"; empty if unknown
+	Why                  string  // which words or section matched
+	Score                float64 // higher is better, comparable between documents
+	FromTable            bool    // a guess: several numbers and few words
+	Strong               bool    // it has amounts and several of the topic's main words, if there are such words
+	HasJob               bool    // the sentence about a change names the job asked about
 }
 
 // shortSection is the size in bytes under which a 10-K or 10-Q section probably
 // only points somewhere else, such as to a note in the accounts.
 const shortSection = 600
+
+// shortNews is the size in bytes up to which an 8-K's section is given whole.
+const shortNews = 3500
 
 // noChange is how a 10-Q says that the last annual report has the details.
 var noChange = regexp.MustCompile(`(?i)\bno (?:other )?(?:important|material|significant) (?:changes?|developments?)\b`)
@@ -75,6 +81,7 @@ type candidate struct {
 	hits    uint32 // one bit for each word of the question that it has
 	about   bool   // it has one of the topic's own words
 	extra   int    // how many more of them it has
+	core    int    // how many of the topic's main numbers it seems to give
 	under   bool   // it is in a note to the accounts that is about the topic
 	event   event  // for leadership only
 	score   float64
@@ -130,7 +137,11 @@ func Search(text string, q Query, limit int) (found []Passage, note string) {
 				p.Start += i + 2
 			}
 		}
+		if s := parts[c.section]; form == "8-K" && c.asked && s.end-s.start <= shortNews && (s.start < p.Start || s.end > p.End) {
+			p.WholeStart, p.WholeEnd = s.start, s.end
+		}
 		p.Why = why(text[p.Start:p.End], place, c, topic, terms)
+		p.Strong = len(topic.Core) == 0 || c.core > 1
 		p.FromTable = fromTable(text[p.Start:p.End])
 		found = append(found, p)
 	}
@@ -224,8 +235,11 @@ func candidates(text string, parts []section, keys []string, topic topics.Topic,
 			if noteHeading.MatchString(first) {
 				under = countStarting(first, confirm) > 0
 			}
+			if len(topic.Core) > 0 && amount.MatchString(text[p.start:p.end]) {
+				c.core = countStarting(lower, topic.Core)
+			}
 			c.under, c.extra = under, countStarting(lower, confirm)-1
-			c.about = len(confirm) == 0 && (asked || len(terms) > 0) || c.extra >= 0 || under
+			c.about = len(confirm) == 0 && (asked || len(terms) > 0) || c.extra >= 0 || under || len(confirm) == 0 && c.core > 1
 			if topic.ID == "leadership" {
 				c.event = findEvent(text[p.start:p.end], job)
 				// The section also covers pay, so its words alone don't make it a change.
@@ -285,7 +299,7 @@ func rank(text string, all []candidate, terms []term, report bool) []candidate {
 			c.score++
 		}
 		if len(terms) == 0 && c.event.level == 0 {
-			c.score += float64(min(max(c.extra, 0), 3)) / 2
+			c.score += float64(min(max(c.extra, 0), 3))/2 + float64(min(c.core, 4))
 		}
 		if c.under {
 			c.score++

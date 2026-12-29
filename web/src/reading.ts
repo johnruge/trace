@@ -9,12 +9,12 @@ export type Row = { label: string; value: string };
 export function readingRows(u: Understood): Row[] {
   const rows = [{ label: "Company", value: u.company ? companyName(u.company) : "Not found yet" }];
 
-  const subject = [u.topicLabel || (u.figureLabel), u.item && `Item ${u.item}`, ...(u.words ?? []).map((w) => `“${w}”`)];
+  const subject = [u.topicLabel || u.figureLabel, u.item && `Item ${u.item}`, ...(u.words ?? []).map((w) => `“${w}”`)];
   const wanted = subject.filter(Boolean).join(", ");
   if (wanted) rows.push({ label: "Looking for", value: wanted });
 
   if (u.period?.label) rows.push({ label: "When", value: upperFirst(u.period.label) });
-  else if (u.company && wanted) rows.push({ label: "When", value: u.figure ? "Newest reported" : "Newest first" });
+  else if (u.company && wanted) rows.push({ label: "When", value: u.figure || u.figures?.length ? "Newest reported" : "Newest first" });
 
   if (u.form) rows.push({ label: "Form", value: u.form });
   return rows;
@@ -33,7 +33,7 @@ export function searchedSummary({ searched: s, understood: u, results }: Reply):
   const parts: string[] = [];
   // With nothing to look for, only the list of filings was used, not their text.
   const listOnly = !u.topic && !u.figure && !u.item && !u.words?.length;
-  if (results?.some((r) => r.kind === "figure")) parts.push("Figures are from the data companies file with their 10-Q and 10-K reports.");
+  if (results?.some((r) => r.kind === "figure")) parts.push("Figures are from the data companies file with their 10-Q and 10-K reports, or from their results announcement where it says so.");
   else if (s.matching > 0 && !listOnly) parts.push(`Read ${s.read} of ${filings(s)}.`);
   else if (s.forms?.length) parts.push(`The SEC's list shows ${filings(s)}.`);
   if (s.listReachesBackTo && (!s.from || s.from < s.listReachesBackTo)) {
@@ -78,6 +78,7 @@ export function statusLine(reply: Reply): string {
     const wait = `Getting ${whose} filings from the SEC. This can take up to a minute.`;
     return count > 0 ? `${found} so far. ${wait}` : wait;
   }
+  if (count > 0 && reply.code === "figures_missing") return `${found}. Some numbers weren't found.`;
   if (count > 0) return reply.status === "complete" ? `${found}.` : `${found}. This may be incomplete.`;
   if (reply.status === "refused") return reason || "Trace can't search for that. Try asking what a company reported.";
   if (reply.status === "unavailable") return reason || "Those filings can't be reached right now. Try again soon.";

@@ -46,15 +46,18 @@ export function ConfirmButton({ label, question, onConfirm }: { label: string; q
 }
 
 // Quote shows a filing's words. React escapes them, so nothing in a filing can run.
-export function Quote({ text }: { text: string }) {
+// whole is the section around them, for those who want more.
+export function Quote({ text, whole }: { text: string; whole?: string }) {
   const [open, setOpen] = useState(false);
-  const long = text.length > 260 || text.split("\n").length > 4;
+  // Some filings begin with lines of characters that can't be seen.
+  const visible = (words: string) => words.replace(/^[\s\u200b\ufeff]+/, "");
+  const long = whole !== undefined || text.length > 260 || text.split("\n").length > 4;
   return (
     <>
-      <blockquote className={long && !open ? "short" : undefined}>{text}</blockquote>
+      <blockquote className={long && !open ? "short" : undefined}>{visible(open && whole ? whole : text)}</blockquote>
       {long && (
         <button type="button" className="small" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Show less" : "Show all"}
+          {open ? "Show less" : whole ? "Show the whole section" : "Show all"}
         </button>
       )}
     </>

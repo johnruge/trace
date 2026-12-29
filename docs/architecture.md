@@ -30,8 +30,19 @@ flowchart TD
 5. **Say what was searched.** An empty answer lists the filings and dates that were
    read. It never says "no".
 
-A question about a number, such as "Tesla revenue last quarter", skips 2 to 4 and
-looks in the figures that companies send in machine-readable form (`figures`).
+A question about numbers, such as "Tesla earnings last quarter", goes another way:
+
+1. Look in the figures that companies send in machine-readable form with their 10-Q and
+   10-K (`figures`). Each comes with the same time a year earlier.
+2. Open the results announcement for that quarter (an 8-K, section 2.02) and look for
+   the same numbers in its tables: a second source. If it is newer than the last report,
+   it is the only source, and the reply says so.
+3. Quote what the company said about its results and what it expects next.
+4. List every figure that was asked for and not found.
+
+A table in an announcement has no tags. Trace recognizes the row by last year's number,
+which it already knows, and refuses when anything is unclear
+([decision 19](decisions/README.md)).
 
 ## Where the code lives
 
@@ -41,7 +52,7 @@ looks in the figures that companies send in machine-readable form (`figures`).
 | `internal/stockpack/ask` | Reads the question |
 | `internal/stockpack/find` | Puts it all together; web API and agent tools |
 | `internal/stockpack/passages` | Finds sections and passages in a text |
-| `internal/stockpack/figures` | Finds reported numbers, and the company's own quarters |
+| `internal/stockpack/figures` | Finds reported numbers, and the company's own quarters. `release.go` reads announcements. |
 | `internal/stockpack/filings` | The library: what is saved, downloads and their limits |
 | `internal/stockpack/sec` | Talks to the SEC, finds companies by name, cleans filings |
 | `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used until there are prices. [How well it does](move-report.md) on invented examples. |
@@ -51,6 +62,7 @@ looks in the figures that companies send in machine-readable form (`figures`).
 | `internal/core/fetch` | Safe downloads: allowed sites only, one shared speed limit |
 | `internal/core/quote` | Finds a quote in a text. Not used right now. |
 | `internal/app`, `cmd/server` | Settings, startup and clean shutdown |
+| `cmd/score` | Asks a running copy questions with known answers, and counts |
 | `web` | The page |
 
 ## Limits

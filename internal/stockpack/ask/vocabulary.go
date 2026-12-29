@@ -68,10 +68,23 @@ var filler = wordSet(`retrieve query fiscal may next a an the has have had is ar
 	day days amount biggest main major share shares ever yet still already since after before until ago tomorrow upcoming today per`)
 
 // figureFiller adds nothing when a figure was asked for: "how much does it spend on R&D".
-var figureFiller = wordSet(`expense expenses cost costs level hold holds held money consolidated statement operations`)
+var figureFiller = wordSet(`expense expenses cost costs level hold holds held money consolidated statement operations higher lower more less better worse grow grew growth increase increased decrease decreased`)
 
 // moneyMoves add nothing either, except for cash: what was spent isn't what is held.
 var moneyMoves = wordSet(`spend spends spent spending earn earns earned earning generate generated lose loses lost losing`)
+
+// topicFiller are words that say what the topic already says: a dividend is always
+// declared, and a filing may use another word for it.
+var topicFiller = map[string]map[string]bool{
+	"leadership": wordSet(`left leave leaves leaving join joined joins joining hire hired hires hiring name named replace replaced replaces replacing people person anyone someone who's`),
+	"board":      wordSet(`left leave leaving join joined joins joining elect elected add added new named people person anyone someone`),
+	"dividend":   wordSet(`declare declared declares declaring pay pays paid paying raise raised raising increase increased increasing size`),
+	"buyback":    wordSet(`authorize authorized authorizes authorizing approve approved buy buying program plan programme`),
+	"borrowing":  wordSet(`issue issued issues issuing sell sold selling raise raised raising take took taken taking`),
+	"vote":       wordSet(`vote voted votes voting shareholders stockholders outcome result results`),
+	"guidance":   wordSet(`give gave given gives giving issue issued expect expects expected expecting forecast forecasts forecasting project projecting provide provided`),
+	"earnings":   wordSet(`earn earned earns do doing done perform performed performing versus expect expects expected`),
+}
 
 var priceWords = wordSet(`price prices priced quote valuation worth`)
 
@@ -146,7 +159,7 @@ func figurePhrase(id string) string {
 	return ""
 }
 
-// readMeaning finds the topic and the figure. The first of each counts; any other
+// readMeaning finds the topic and the figures. The first topic counts; any other
 // becomes a word to search for.
 func (q *Question) readMeaning(t *text) {
 	words := tokens(t.low)
@@ -157,18 +170,25 @@ func (q *Question) readMeaning(t *text) {
 			continue
 		}
 		start, end := words[i].start, words[i+n-1].end
+		if p.kind == aTopic {
+			q.results = q.results || p.id == "earnings"
+			q.Outlook = q.Outlook || p.id == "guidance"
+		}
 		typed := strings.Join(strings.FieldsFunc(string(t.low[start:end]), isGap), " ")
 		switch {
-		case p.kind == aFigure && (q.Figure == "" || q.Figure == p.id):
-			q.Figure = p.id
+		case p.kind == aFigure:
+			q.figure(p.id)
 			switch p.say {
 			case "profit", "profitable":
 				q.note("Profit was read as net income.")
 			case "loss":
 				q.note("Loss was read as net income, which is below zero for a loss.")
 			}
+		case p.kind == aTopic && (p.id == "earnings" && q.Topic == "guidance" || p.id == "guidance" && q.Topic == "earnings"):
+			// Read decides below what both together mean.
 		case p.kind == aTopic && (q.Topic == "" || q.Topic == p.id):
 			q.Topic = p.id
+			q.earnings = q.earnings || p.words[0] == "earnings"
 			if longSections[p.id] && !sectionNames[p.say] {
 				q.word(typed)
 			}
@@ -219,7 +239,7 @@ func isGap(r rune) bool { return r == ' ' || r == '-' || r == '_' }
 // for "annual revenue" and "quarterly revenue".
 func (q *Question) dropFiller(t *text) (every string) {
 	for _, w := range tokens(t.low) {
-		drop := filler[w.plain()] || q.Figure != "" && figureFiller[w.text] || q.Figure != "" && q.Figure != "cash" && moneyMoves[w.text]
+		drop := filler[w.plain()] || topicFiller[q.Topic][w.text] || q.Figure != "" && figureFiller[w.text] || q.Figure != "" && q.Figure != "cash" && moneyMoves[w.text]
 		if q.Figure != "" {
 			switch w.text {
 			case "annual", "annually", "yearly":

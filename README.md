@@ -1,13 +1,14 @@
 # Trace
 
-A free search tool for SEC filings, for people and for AI agents. Ask in plain
-words, and it points at the exact passage or figure in the exact filing.
+What did a company report, and what did it officially announce? Trace is a free search
+tool for SEC filings, for people and for AI agents. Ask in plain words, and it points at
+the exact figure or passage in the exact filing.
 
 There is no AI inside it. Rules find the place; you read the source.
 
+    Microsoft earnings last quarter
     has Tesla changed leadership recently?
-    Apple 10-K supply chain risks
-    Nvidia revenue last quarter
+    Coca-Cola dividend this year
 
 [Everything you can ask](docs/asking.md)
 
@@ -76,6 +77,7 @@ You also need Go 1.24 or later (it fetches the exact version itself) and Node 24
 
     cd web && npm ci && cd ..
     make -j4 check    # everything CI runs
+    make score        # with Trace running: how many of 36 companies' answers are right
 
 Tests use an invented SEC and a throwaway database. They never contact the real SEC.
 

@@ -43,6 +43,7 @@ const (
 	month
 	quarter
 	year
+	half
 	rolling // back from today, such as the last 6 months
 	recent
 )
@@ -51,7 +52,7 @@ const (
 type when struct {
 	start, end int // bytes
 	unit       unit
-	y, m, d, q int // for a day, month, quarter or year; y is 0 if it wasn't said
+	y, m, d, q int // for a day, month, quarter, half or year; y is 0 if it wasn't said
 	from, to   time.Time
 	fiscal     bool
 	calendar   bool
@@ -138,6 +139,19 @@ var patterns = []struct {
 			w.calendar = !w.fiscal && kind != ""
 			return w, w.y == 0 || w.y >= firstYear
 		}},
+	{regexp.MustCompile(`\b(?:(first|second|1st|2nd) half|h([12])|([12])h)(?:,? (?:of |in )?(?:(\d{4})|(last|this) year))?\b`), func(g []string, today time.Time) (when, bool) {
+		w := when{unit: half, y: number(g[4]), q: number(g[2] + g[3])}
+		if g[1] != "" {
+			w.q = counts[g[1]]
+		}
+		switch g[5] {
+		case "last":
+			w.y = today.Year() - 1
+		case "this":
+			w.y = today.Year()
+		}
+		return w, w.y == 0 || w.y >= firstYear
+	}},
 	{regexp.MustCompile(`\b(fy|fiscal(?: year)?|cy|calendar(?: year)?) ?'?(\d{4}|\d\d)\b`), func(g []string, _ time.Time) (when, bool) {
 		y := fullYear(g[2])
 		fiscal := g[1][0] == 'f'
@@ -357,6 +371,8 @@ func (w *when) set() {
 		w.from, w.to = date(w.y, w.m, 1), date(w.y, w.m+1, 0)
 	case quarter:
 		w.from, w.to = date(w.y, w.q*3-2, 1), date(w.y, w.q*3+1, 0)
+	case half:
+		w.from, w.to = date(w.y, w.q*6-5, 1), date(w.y, w.q*6+1, 0)
 	case year:
 		w.from, w.to = date(w.y, 1, 1), date(w.y, 12, 31)
 	}
@@ -373,11 +389,14 @@ func (w *when) periodEnding() {
 	w.set()
 }
 
+var withResults = map[string]bool{"buyback": true, "dividend": true, "guidance": true}
+
 // setPeriod decides what the dates mean, which depends on what was asked. It
 // reports whether they haven't come yet.
 func (q *Question) setPeriod(asked dates, filter filters, every string, filedTyped bool, today time.Time) (future bool) {
 	spans := asked.spans
-	about := q.Figure != "" && q.Topic != "guidance" // guidance is about the future
+	figures := len(q.Figures) > 0
+	about := figures && !q.Outlook // guidance is about the future
 	for _, w := range q.Words {
 		if y := number(w); len(w) == 4 && y > today.Year() && y < 2100 && (about || q.Topic == "" && len(q.Words) == 1) {
 			return true
@@ -390,7 +409,7 @@ func (q *Question) setPeriod(asked dates, filter filters, every string, filedTyp
 		if filter.from.After(today) {
 			return true
 		}
-		if q.Figure != "" {
+		if figures {
 			q.Period = q.figureDates(filter.from, filter.to, today)
 			q.byQuarter(every, spans)
 		} else {
@@ -413,30 +432,35 @@ func (q *Question) setPeriod(asked dates, filter filters, every string, filedTyp
 
 	topic, _ := topics.Find(q.Topic)
 	yearly := strings.HasPrefix(q.Form, "10-")
-	reports := q.Figure != "" || yearly ||
+	reports := figures || yearly ||
 		!topic.Event && q.Item == "" && q.Form != "8-K" && (q.Topic != "" || len(q.Words) > 0)
-	reports = reports && !q.Why && (!filedTyped || q.Figure != "")
-	if filedTyped && q.Figure != "" {
+	reports = reports && !q.Why && (!filedTyped || figures)
+	if filedTyped && figures {
 		q.note("Figures are looked up by the time they cover, not by when they were filed.")
 	}
 
 	first := spans[0]
+	// These come with a company's results, and those of the last quarter are announced
+	// in the next. The newest first is then what was meant.
+	if withResults[q.Topic] && !figures && len(spans) == 1 && first.last && first.unit == quarter && q.Form == "" && !filedTyped {
+		return false
+	}
 	if reports && len(spans) == 1 && first.edge == "" {
 		switch {
 		case first.last && first.unit == quarter:
 			q.Period = newest(false)
 			return false
-		case first.last && first.unit == year && (first.newest || q.Figure != ""):
+		case first.last && first.unit == year && (first.newest || figures):
 			q.Period = newest(true)
 			return false
-		case first.unit == recent && (q.Figure != "" || yearly):
-			q.Period = newest(q.Figure == "" && q.Form == "10-K")
+		case first.unit == recent && (figures || yearly):
+			q.Period = newest(!figures && q.Form == "10-K")
 			q.Period.Recent = true
 			return false
-		case q.Figure != "" && first.years > 1:
+		case figures && first.years > 1:
 			q.Period = covers(date(today.Year()-first.years, 1, 1), date(today.Year()-1, 12, 31), today)
 			return false
-		case q.Figure != "" && first.years == 1:
+		case figures && first.years == 1:
 			q.Period = newest(true)
 			return false
 		}
@@ -503,10 +527,10 @@ func (q *Question) setPeriod(asked dates, filter filters, every string, filedTyp
 	}
 
 	switch {
-	case q.Figure != "" && reports && relative:
+	case figures && reports && relative:
 		q.Period = newest(false)
 		q.note("Figures are reported by quarter, so this looks at the newest one.")
-	case q.Figure != "" && reports:
+	case figures && reports:
 		q.Period = q.figureDates(from, to, today)
 		q.Period.setYear(fiscal, calendar)
 		q.byQuarter(every, spans)
@@ -626,7 +650,7 @@ func (q *Question) figureDates(from, to, today time.Time) *Period {
 
 // byQuarter lists the quarters of the years, if quarters are what was asked for.
 func (q *Question) byQuarter(every string, spans []when) {
-	asked := every == "quarter" || q.Form == "10-Q" || slices.ContainsFunc(spans, func(w when) bool { return w.unit == quarter })
+	asked := every == "quarter" || q.Form == "10-Q" || slices.ContainsFunc(spans, func(w when) bool { return w.unit == quarter || w.unit == half })
 	if p := q.Period; asked && p.Year > 0 && p.Quarter == 0 {
 		p.Quarters = true
 		p.Label += ", by quarter"

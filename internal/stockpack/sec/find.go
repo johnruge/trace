@@ -71,7 +71,7 @@ var legalEndings = wordSet(`inc incorporated corp corporation co company ltd lim
 var nicknames = map[string]string{
 	"google": "GOOGL", "facebook": "META", "meta": "META", "disney": "DIS", "tsmc": "TSM", "coke": "KO", "lilly": "LLY",
 	"ford": "F", "jp morgan": "JPM", "bofa": "BAC", "p&g": "PG", "j&j": "JNJ", "amex": "AXP", "pepsi": "PEP", "square": "XYZ",
-	"microstrategy": "MSTR", "citi": "C", "citibank": "C", "exxonmobil": "XOM", "raytheon": "RTX", "att": "T",
+	"microstrategy": "MSTR", "citi": "C", "citibank": "C", "exxonmobil": "XOM", "exxon mobil": "XOM", "exxon": "XOM", "raytheon": "RTX", "att": "T",
 	"ge aerospace": "GE", "t rowe": "TROW", "t rowe price": "TROW", "u s bancorp": "USB",
 }
 
