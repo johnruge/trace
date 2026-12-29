@@ -139,10 +139,6 @@ func (l *Library) want(v Visitor, name string, do func(context.Context) error) *
 		w.slots <- struct{}{}
 		l.run(j, name, &spending{lib: l, visitor: mine}, do)
 		<-w.slots
-		w.visitors.Add(-1)
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		mine.waiting--
 	}()
 	return j
 }
@@ -185,7 +181,7 @@ func (l *Library) ready(name string, do func(context.Context) error) error {
 	return j.err
 }
 
-func (l *Library) run(j *Job, name string, b fetch.Budget, do func(context.Context) error) {
+func (l *Library) run(j *Job, name string, b *spending, do func(context.Context) error) {
 	w := &l.work
 	ctx, cancel := context.WithTimeout(fetch.WithBudget(w.ctx, b), jobTime)
 	defer cancel()
@@ -203,6 +199,11 @@ func (l *Library) run(j *Job, name string, b fetch.Budget, do func(context.Conte
 			clear(w.failed) // forgetting only means trying again
 		}
 		w.failed[name] = failure{j.err, time.Now().Add(wait)}
+	}
+	// Leave the line before saying it's done, so that whoever waited can ask again.
+	if b.visitor != nil {
+		w.visitors.Add(-1)
+		b.visitor.waiting--
 	}
 	close(j.done)
 }

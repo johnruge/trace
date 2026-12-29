@@ -190,6 +190,25 @@ func TestOneVisitorsShare(t *testing.T) {
 	}
 }
 
+// Otherwise someone who asks again at once can be told that the line is full.
+func TestAFinishedDownloadHasLeftTheLine(t *testing.T) {
+	t.Parallel()
+	l := library(t, &sectest.SEC{}, plenty)
+	w := &l.work
+	for n := range 100 {
+		v := Visitor{Key: fmt.Sprint("visitor ", n)}
+		if err := l.want(v, "quick", func(context.Context) error { return nil }).Wait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		w.mu.Lock()
+		mine, all := l.useOf(v.Key).waiting, w.visitors.Load()
+		w.mu.Unlock()
+		if mine != 0 || all != 0 {
+			t.Fatalf("download %d is done, but %d of the visitor's and %d of everyone's are in line", n, mine, all)
+		}
+	}
+}
+
 func TestAFilingThatIsTooLargeIsNotTriedAgain(t *testing.T) {
 	t.Parallel()
 	fake := &sectest.SEC{}
