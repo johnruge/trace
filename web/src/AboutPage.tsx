@@ -12,45 +12,55 @@ const examples = [
   "apple shareholder vote",
 ];
 
+// What Trace is in three notes, then the details behind them, folded.
 export function AboutPage() {
   useTitle("About");
 
   return (
-    <>
+    <article className="prose">
       <h1>About Trace</h1>
-      <p>Trace shows what a US-listed company reported and what it officially announced, with the place in its SEC filings that says so. It follows written rules. There is no AI, so it never writes an answer of its own.</p>
+      <p className="lede">Ask what a US-listed company reported or announced, and see the place in its SEC filings that says so.</p>
 
-      <h2>What it is good at</h2>
-      <ul>
-        <li>Results: revenue, operating income, net income and earnings per share together, with the year before.</li>
-        <li>Official news: new officers and directors, dividends, share buybacks, new debt, guidance and shareholder votes.</li>
-      </ul>
-      <p>Other questions, such as risks, lawsuits or acquisitions, find places to start reading. They can leave out something important.</p>
+      <div className="notes">
+        <section>
+          <h2>From the source</h2>
+          <p>Every number and quote links to the filing it came from, so you can check it.</p>
+        </section>
+        <section>
+          <h2>Rules, not AI</h2>
+          <p>It finds what companies wrote. It never writes an answer of its own.</p>
+        </section>
+        <section>
+          <h2>Free, no login</h2>
+          <p>Nothing to sign up for, and your questions aren't stored on the server.</p>
+        </section>
+      </div>
 
-      <h2>What you can ask</h2>
-      <p>Name one company, what you want to know, and a time if it matters.</p>
-      <ul>{examples.map((q) => <li key={q}><Link href={findAddress(q)}>{q}</Link></li>)}</ul>
+      <details className="fold">
+        <summary>What to ask</summary>
+        <p>Name one company, what you want to know, and a time if it matters. It is best at results, and at official news: leaders, directors, dividends, buybacks, debt, guidance and votes.</p>
+        <ul>{examples.map((q) => <li key={q}><Link href={findAddress(q)}>{q}</Link></li>)}</ul>
+        <p>Other topics, such as lawsuits or acquisitions, give places to start reading.</p>
+      </details>
 
-      <h2>What it can't do</h2>
-      <ul>
-        <li>It reads only 8-K, 10-Q and 10-K filings. Proxy statements and foreign companies' reports aren't covered.</li>
-        <li>It has no share prices, forecasts or advice. Asked why a price moved, it can only show filings from around then.</li>
-        <li>It can miss things. Nothing found doesn't mean nothing happened.</li>
-        <li>It shows changes a company reported, not who holds a job today.</li>
-        <li>The biggest companies are saved ahead of time. Others are downloaded when first asked about, which can take a minute.</li>
-      </ul>
+      <details className="fold">
+        <summary>What it can't do</summary>
+        <ul>
+          <li>It can miss things. Nothing found doesn't mean nothing happened.</li>
+          <li>It reads only 8-K, 10-Q and 10-K filings, not proxy statements or foreign companies' reports.</li>
+          <li>It has no share prices, forecasts or advice.</li>
+          <li>It shows changes a company reported, not who holds a job today.</li>
+        </ul>
+      </details>
 
-      <h2>Limits</h2>
-      <p>Each visitor can make 30 searches a minute and start 150 new downloads an hour, within a fair share of each day's total. If you reach a limit, the page says so. People who share an internet connection share a limit.</p>
-
-      <h2>Privacy</h2>
-      <ul>
-        <li>Your question appears in the address bar and in your browser's history. Never put anything private in it.</li>
-        <li>There are no accounts, and Trace doesn't store your questions on its server. Your last 8 stay in this browser until you clear them.</li>
-      </ul>
-
-      <h2>Source</h2>
-      <p>Filings come from the U.S. Securities and Exchange Commission's EDGAR system. Trace is not affiliated with or endorsed by the SEC. Check the original before relying on anything here.</p>
-    </>
+      <details className="fold">
+        <summary>Limits and privacy</summary>
+        <ul>
+          <li>Each internet address can make 30 searches a minute and start 150 new downloads an hour, within a fair share of each day's total.</li>
+          <li>The biggest companies are saved ahead of time. Others are downloaded when first asked about, which can take a minute.</li>
+          <li>Your question appears in the address bar and your browser's history, so keep private things out of it. Your last 8 stay in this browser until you clear them.</li>
+        </ul>
+      </details>
+    </article>
   );
 }

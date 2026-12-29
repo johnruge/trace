@@ -52,4 +52,4 @@ Name one company per question. You can also set `company`, `form`, `from` and `t
 ## More
 
 - [API description]({{ORIGIN}}/openapi.json): every field, in OpenAPI 3.1
-- [About]({{ORIGIN}}/about): what you can ask, and how to connect
+- [About]({{ORIGIN}}/about): what you can ask, and what it can miss
