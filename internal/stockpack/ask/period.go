@@ -22,11 +22,14 @@ type Period struct {
 	Label string `json:"label"` // such as "filed since Sep 28, 2026"
 
 	// For figures, whose quarters follow the company's own year.
-	Year      int  `json:"year,omitempty"`
-	YearTo    int  `json:"yearTo,omitempty"` // set for a range of years
-	Quarter   int  `json:"quarter,omitempty"`
-	Fiscal    bool `json:"fiscal,omitempty"`    // "fiscal" or "FY" was typed; From and To are then only close
-	Calendar  bool `json:"calendar,omitempty"`  // "calendar" was typed
+	Year    int `json:"year,omitempty"`
+	YearTo  int `json:"yearTo,omitempty"` // set for a range of years
+	Quarter int `json:"quarter,omitempty"`
+	// Whose year it is. With neither, it is the company's own too, once its dates are
+	// known; until then From and To are only close.
+	Fiscal    bool `json:"fiscal,omitempty"`    // "fiscal" or "FY" was typed
+	Calendar  bool `json:"calendar,omitempty"`  // "calendar" or real dates were typed
+	AnyYear   bool `json:"anyYear,omitempty"`   // "Q1" without a year: the newest one, and Year is a guess
 	Newest    bool `json:"newest,omitempty"`    // the newest reported quarter or year, not fixed dates
 	WholeYear bool `json:"wholeYear,omitempty"` // with Newest: a year, not a quarter
 	Quarters  bool `json:"quarters,omitempty"`  // each quarter of the years, not their totals
@@ -411,6 +414,7 @@ func (q *Question) setPeriod(asked dates, filter filters, every string, filedTyp
 		}
 		if figures {
 			q.Period = q.figureDates(filter.from, filter.to, today)
+			q.Period.setYear(false, true)
 			q.byQuarter(every, spans)
 		} else {
 			q.Period = filed(filter.from, filter.to, today)
@@ -466,6 +470,7 @@ func (q *Question) setPeriod(asked dates, filter filters, every string, filedTyp
 		}
 	}
 
+	anyYear := len(spans) == 1 && first.unit == quarter && first.y == 0 && first.edge == ""
 	var from, to time.Time
 	whole, fiscal, calendar, relative := true, false, false, true
 	for i := range spans {
@@ -494,6 +499,8 @@ func (q *Question) setPeriod(asked dates, filter filters, every string, filedTyp
 		w := &spans[i]
 		whole = whole && (w.unit == quarter || w.unit == year)
 		fiscal, calendar = fiscal || w.fiscal, calendar || w.calendar
+		// "This year" and "March 2026" are on everyone's calendar, not the company's.
+		calendar = calendar || figures && (w.relative || w.unit == day || w.unit == month || w.unit == week || w.unit == rolling)
 		relative = relative && w.relative && w.unit != quarter && w.unit != year
 		a, b := w.from, w.to
 		switch w.edge {
@@ -532,10 +539,12 @@ func (q *Question) setPeriod(asked dates, filter filters, every string, filedTyp
 		q.note("Figures are reported by quarter, so this looks at the newest one.")
 	case figures && reports:
 		q.Period = q.figureDates(from, to, today)
+		q.Period.AnyYear = anyYear
 		q.Period.setYear(fiscal, calendar)
 		q.byQuarter(every, spans)
 	case reports && whole:
 		q.Period = covers(from, to, today)
+		q.Period.AnyYear = anyYear
 		q.Period.setYear(fiscal, calendar)
 	default:
 		if q.Why && !from.IsZero() {
@@ -598,6 +607,9 @@ func (p *Period) setYear(fiscal, calendar bool) {
 	switch {
 	case p.Year > 0:
 		p.Label = "covers " + p.yearName()
+		if p.AnyYear {
+			p.Label = "covers the newest " + p.yearName()
+		}
 	case p.From != "":
 		from, _ := time.Parse(time.DateOnly, p.From)
 		to, _ := time.Parse(time.DateOnly, p.To)
@@ -607,11 +619,14 @@ func (p *Period) setYear(fiscal, calendar bool) {
 
 func (p *Period) yearName() string {
 	name := strconv.Itoa(p.Year)
+	if p.AnyYear {
+		name = ""
+	}
 	if p.YearTo > 0 {
 		name += " to " + strconv.Itoa(p.YearTo)
 	}
 	if p.Quarter > 0 {
-		name = fmt.Sprintf("Q%d %s", p.Quarter, name)
+		name = strings.TrimSpace(fmt.Sprintf("Q%d %s", p.Quarter, name))
 	}
 	if p.Fiscal {
 		name = "fiscal " + name
@@ -619,6 +634,20 @@ func (p *Period) yearName() string {
 		name = "calendar " + name
 	}
 	return name
+}
+
+// Is gives the period its real days, once the company's own calendar is known.
+func (p Period) Is(from, to string, year int, own bool) *Period {
+	p.From, p.To, p.Year, p.AnyYear = from, to, year, false
+	p.setYear(p.Fiscal, p.Calendar)
+	if own && !p.Calendar {
+		name := p
+		name.Fiscal = false
+		a, _ := time.Parse(time.DateOnly, from)
+		b, _ := time.Parse(time.DateOnly, to)
+		p.Label = "the company's own " + name.yearName() + ": " + human(a) + " to " + human(b)
+	}
+	return &p
 }
 
 // figureDates widens dates to a whole quarter or whole years, because that is how

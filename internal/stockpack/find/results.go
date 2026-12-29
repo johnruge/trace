@@ -32,11 +32,8 @@ func (s *Service) figures(ctx, deadline context.Context, v filings.Visitor, r *R
 		}
 		return nil
 	}
-	w, newest := figures.Wanted{NewestYear: q.Form == "10-K"}, true
-	if p := q.Period; p != nil {
-		w = figures.Wanted{Year: p.Year, YearTo: p.YearTo, Quarter: p.Quarter, Fiscal: p.Fiscal, Calendar: p.Calendar, Quarters: p.Quarters, On: p.On, NewestYear: p.Newest && p.WholeYear || w.NewestYear && p.Year == 0}
-		newest = p.Year == 0
-	}
+	w := wanted(q)
+	newest := w.Year == 0
 	r.Searched.Forms = []string{"10-Q", "10-K"}
 
 	// Results are announced in an 8-K, often weeks before the report with the
@@ -81,6 +78,9 @@ func (s *Service) figures(ctx, deadline context.Context, v filings.Visitor, r *R
 		r.say("Newer results were announced on " + latest.FilingDate + ", but this is from the last report before that.")
 	}
 
+	if news == nil {
+		r.explainPeriod(facts, q, w)
+	}
 	var ends []string // the last days of the quarters that were found
 	for _, id := range q.Figures {
 		if news != nil && figures.Reads(id) {
@@ -134,6 +134,60 @@ func (s *Service) figures(ctx, deadline context.Context, v filings.Visitor, r *R
 		}
 	}
 	return s.addFilings(ctx, r, unread, "Item 2.02; may announce newer results", false)
+}
+
+// wanted is the time asked about, for the figures package.
+func wanted(q ask.Question) figures.Wanted {
+	p := q.Period
+	if p == nil {
+		return figures.Wanted{NewestYear: q.Form == "10-K"}
+	}
+	w := figures.Wanted{Year: p.Year, YearTo: p.YearTo, Quarter: p.Quarter, Fiscal: p.Fiscal, Calendar: p.Calendar, Quarters: p.Quarters, On: p.On}
+	if p.AnyYear {
+		w.Year = 0
+	}
+	w.NewestYear = p.Newest && p.WholeYear || q.Form == "10-K" && w.Year == 0
+	return w
+}
+
+// explainPeriod shows the real days of a quarter or year that was asked for by name.
+// If the ordinary calendar has another one of that name, it says so and offers it. It
+// returns the period, or nil if it isn't known.
+func (r *Reply) explainPeriod(facts *figures.Facts, q ask.Question, w figures.Wanted) *ask.Period {
+	if q.Period == nil || q.Period.On != "" {
+		return nil
+	}
+	m, ok := facts.Meaning(w)
+	if !ok {
+		return nil
+	}
+	exact := q.Period.Is(m.From, m.To, m.Year, m.Own)
+	r.Understood.Period = exact
+	if m.Other == nil {
+		return exact
+	}
+	year := m.Year // "calendar Q1 2026", but for years the company's own next one
+	if m.Quarter == 0 {
+		year = m.Other.Year
+	}
+	if s, ok := q.Instead(year, m.Quarter); ok {
+		s.Label += ": " + human(m.Other.From) + " to " + human(m.Other.To)
+		r.Suggestions = append(r.Suggestions, s)
+	}
+	name := fmt.Sprint(m.Year)
+	if m.Quarter != 0 {
+		name = fmt.Sprintf("Q%d %d", m.Quarter, m.Year)
+	}
+	r.say(fmt.Sprintf("%s here is the company's own, which ended %s, not the calendar's.", name, human(m.To)))
+	return exact
+}
+
+func human(day string) string {
+	t, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return day
+	}
+	return t.Format("Jan 2, 2006")
 }
 
 // beforeYearEnd reports whether the next results are a fourth quarter's, which come
@@ -212,10 +266,24 @@ func (s *Service) newer(ctx, deadline context.Context, v filings.Visitor, r *Rep
 	return s.openAnnouncement(ctx, deadline, v, r, co, list, facts.NewestFiled(), "", wanted, facts, facts.NextQuarter)
 }
 
+// lastResults is the last day a quarter's results can be announced. The next quarter's
+// news starts right after it ends: Tesla says how many cars it sold two days into July.
+func lastResults(quarterEnd string) string { return daysBefore(quarterEnd, -90) }
+
 // announcementOf finds the announcement of a quarter that is already reported.
 func (s *Service) announcementOf(ctx, deadline context.Context, v filings.Visitor, r *Reply, co sec.Company, list sec.List, facts *figures.Facts, quarter figures.Quarter, wanted []string) (*announcement, error) {
-	return s.openAnnouncement(ctx, deadline, v, r, co, list, quarter.End(), daysBefore(quarter.End(), -100), wanted, facts,
+	return s.openAnnouncement(ctx, deadline, v, r, co, list, quarter.End(), lastResults(quarter.End()), wanted, facts,
 		func(string, string) (figures.Quarter, bool) { return quarter, true })
+}
+
+// resultsBetween lists the newest 8-Ks with results filed after one day and up to another.
+func resultsBetween(list sec.List, after, until string) (fit []sec.Filing) {
+	for _, f := range list.Filings {
+		if f.FilingDate > after && (until == "" || f.FilingDate <= until) && strings.HasPrefix(f.Form, "8-K") && slices.Contains(f.Items, "2.02") {
+			fit = append(fit, f)
+		}
+	}
+	return fit[:min(len(fit), mostAnnouncements)]
 }
 
 // openAnnouncement reads the 8-Ks with results filed after one day and up to
@@ -223,13 +291,7 @@ func (s *Service) announcementOf(ctx, deadline context.Context, v filings.Visito
 // earlier quarter than the first that it recognized. If it can't read any figure,
 // it returns the announcement without them, or nil if there is none.
 func (s *Service) openAnnouncement(ctx, deadline context.Context, v filings.Visitor, r *Reply, co sec.Company, list sec.List, after, until string, wanted []string, facts *figures.Facts, quarter func(text, filed string) (figures.Quarter, bool)) (a *announcement, err error) {
-	var fit []sec.Filing
-	for _, f := range list.Filings {
-		if f.FilingDate > after && (until == "" || f.FilingDate <= until) && strings.HasPrefix(f.Form, "8-K") && slices.Contains(f.Items, "2.02") {
-			fit = append(fit, f)
-		}
-	}
-	fit = fit[:min(len(fit), mostAnnouncements)]
+	fit := resultsBetween(list, after, until)
 	if len(fit) == 0 {
 		return nil, nil
 	}

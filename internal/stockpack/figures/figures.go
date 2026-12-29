@@ -153,6 +153,55 @@ func (f *Facts) QuarterFor(w Wanted, now time.Time) (Quarter, bool) {
 	return f.QuarterEnding(periods[0].end.String())
 }
 
+// naming is whose calendar the question means. "Q1" and "2025" are the company's own,
+// as in its reports, unless "calendar" was said. guessed is whether nothing was said.
+func (f *Facts) naming(w Wanted) (by func(period) (year, quarter int), guessed bool) {
+	guessed = !w.Fiscal && !w.Calendar
+	_, named := f.first(func(p period) bool { return p.year != 0 })
+	if w.Calendar && !w.Fiscal || guessed && !named {
+		return period.calendar, guessed
+	}
+	return period.fiscal, guessed
+}
+
+// Meaning is which days one named quarter or year was read as.
+type Meaning struct {
+	From, To      string
+	Year, Quarter int
+	Own           bool // the company's own, more than ten days from the ordinary one
+	// Other is the period that the same name means by the ordinary calendar, if it
+	// is another one and is reported. Its name is the company's own.
+	Other *Meaning
+}
+
+// Meaning works that out. ok is false if there is no report about it.
+func (f *Facts) Meaning(w Wanted) (Meaning, bool) {
+	if w.YearTo != 0 || w.Quarters || w.NewestYear || w.Year == 0 && w.Quarter == 0 {
+		return Meaning{}, false
+	}
+	naming, guessed := f.naming(w)
+	p, ok := f.first(func(p period) bool {
+		year, quarter := naming(p)
+		return (w.Year == 0 || year == w.Year) && quarter == w.Quarter && (p.quarter == 0) == (w.Quarter == 0)
+	})
+	if !ok {
+		return Meaning{}, false
+	}
+	year, quarter := naming(p)
+	m := Meaning{From: p.start.String(), To: p.end.String(), Year: year, Quarter: quarter}
+	last := time.Date(year, 13, 0, 0, 0, 0, 0, time.UTC)
+	if quarter != 0 {
+		last = time.Date(year, time.Month(quarter*3+1), 0, 0, 0, 0, 0, time.UTC)
+	}
+	apart := p.end - dayOf(last)
+	m.Own = apart > 10 || apart < -10
+	if other, ok := f.find(year, quarter, period.calendar); ok && guessed && other != p {
+		year, quarter := other.fiscal()
+		m.Other = &Meaning{From: other.start.String(), To: other.end.String(), Year: year, Quarter: quarter}
+	}
+	return m, true
+}
+
 // choose turns the time asked about into periods, with notes about any it can't find.
 func (f *Facts) choose(m metric, w Wanted, today day) ([]period, []string) {
 	if w.YearTo != 0 && w.Year == 0 {
@@ -169,10 +218,7 @@ func (f *Facts) choose(m metric, w Wanted, today day) ([]period, []string) {
 			return []period{p}, nil
 		}
 	}
-	naming := period.fiscal
-	if w.Calendar && !w.Fiscal {
-		naming = period.calendar
-	}
+	naming, guessed := f.naming(w)
 	if w.Quarters && w.Quarter == 0 {
 		if found, notes := f.chooseQuarters(w, naming); len(found) > 0 {
 			return found, notes
@@ -182,28 +228,11 @@ func (f *Facts) choose(m metric, w Wanted, today day) ([]period, []string) {
 		return f.chooseRange(m, w, today, naming)
 	}
 
-	// "2024" can mean the company's year or the ordinary one. Unless the question
-	// says which, both are given, with their dates.
-	var found []period
-	fiscal, hasFiscal := f.find(w.Year, w.Quarter, period.fiscal)
-	calendar, hasCalendar := f.find(w.Year, w.Quarter, period.calendar)
-	useFiscal, useCalendar := w.Fiscal || !w.Calendar, w.Calendar || !w.Fiscal
-	if useFiscal && hasFiscal {
-		found = append(found, fiscal)
+	if p, ok := f.find(w.Year, w.Quarter, naming); ok {
+		return []period{p}, nil
 	}
-	if useCalendar && hasCalendar && !(len(found) > 0 && fiscal == calendar) {
-		found = append(found, calendar)
-	}
-
-	later := useCalendar && !hasCalendar && f.isLater(w, period.calendar) ||
-		useFiscal && !hasFiscal && !hasCalendar && f.isLater(w, period.fiscal)
 	asked := name(w.Year, w.Quarter)
-	switch {
-	case len(found) > 0 && later:
-		return found, []string{fmt.Sprintf("This is the company's own fiscal %s. The period closest to calendar %s isn't reported yet.", asked, asked)}
-	case len(found) > 0:
-		return found, nil
-	case later:
+	if f.isLater(w, naming) {
 		// The quarters so far are closer to what was asked than last year's total.
 		if w.Quarter == 0 && (m.kind == flow || m.kind == perShare) {
 			if so, _ := f.chooseQuarters(w, naming); len(so) > 0 {
@@ -211,6 +240,10 @@ func (f *Facts) choose(m metric, w Wanted, today day) ([]period, []string) {
 			}
 		}
 		return f.insteadOf(asked, m, w, today)
+	}
+	// Some periods have no name of the company's own, as after it changed its year.
+	if p, ok := f.find(w.Year, w.Quarter, period.calendar); ok && guessed {
+		return []period{p}, nil
 	}
 	return nil, []string{fmt.Sprintf("The SEC's data has no period for this company that matches %s.", asked)}
 }
@@ -234,20 +267,12 @@ func (f *Facts) chooseNewest(m metric, w Wanted, today day) ([]period, []string)
 		return found, append(notes, more...)
 
 	case w.Quarter != 0: // "Q3" without a year
-		var found []period
-		for _, by := range []struct {
-			use  bool
-			name func(period) (int, int)
-		}{{w.Fiscal || !w.Calendar, period.fiscal}, {w.Calendar || !w.Fiscal, period.calendar}} {
-			p, ok := f.first(func(p period) bool { _, q := by.name(p); return q == w.Quarter })
-			if by.use && ok && !slices.Contains(found, p) {
-				found = append(found, p)
-			}
+		naming, _ := f.naming(w)
+		p, ok := f.first(func(p period) bool { _, q := naming(p); return q == w.Quarter })
+		if !ok {
+			return nil, append(notes, fmt.Sprintf("The SEC's data has no Q%d for this company.", w.Quarter))
 		}
-		if len(found) == 0 {
-			notes = append(notes, fmt.Sprintf("The SEC's data has no Q%d for this company.", w.Quarter))
-		}
-		return found, notes
+		return []period{p}, notes
 	}
 	p, _ := f.first(func(p period) bool { return p.quarter != 0 })
 	return []period{p}, notes
@@ -368,8 +393,8 @@ func (f *Facts) latestName(quarter int, naming func(period) (int, int)) (year, n
 
 // IsLater reports whether the time asked about comes after every report.
 func (f *Facts) IsLater(w Wanted) bool {
-	return w.Year != 0 && (w.Fiscal || !w.Calendar) && f.isLater(w, period.fiscal) ||
-		w.Year != 0 && (w.Calendar || !w.Fiscal) && f.isLater(w, period.calendar)
+	naming, _ := f.naming(w)
+	return w.Year != 0 && f.isLater(w, naming)
 }
 
 func (f *Facts) isLater(w Wanted, naming func(period) (int, int)) bool {

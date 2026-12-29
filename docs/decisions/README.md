@@ -133,3 +133,12 @@ acquisitions, which are mostly mentioned inside other announcements. So the page
 docs and the descriptions for agents lead with the first two. Other topics still work,
 but their results are marked as leads. The cost: more kinds of answer to explain.
 **Reconsider** when a topic is measured and does well, or when leads turn out to mislead.
+
+## 21. A named quarter is the company's own
+"Apple Q1 earnings" used to give two quarters: Apple's own first quarter, which ends in
+December, and its second, which the calendar calls Q1. That was meant to be safe, but it
+looked like a mistake, and a program could pick the wrong one. Now a named quarter or
+year means what the company calls it, as its reports and most news do. The answer shows
+the days, and links to the calendar's one when it is different. The cost: comparing two
+companies' "Q1" can compare different months, unless you say "calendar".
+**Reconsider** if Trace learns to compare companies.

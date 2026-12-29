@@ -529,7 +529,11 @@
           },
           "fiscal": {
             "type": "boolean",
-            "description": "True if the company's own year was asked for."
+            "description": "True if the company's own year was asked for by name. Without fiscal or calendar, a quarter or year is the company's own too."
+          },
+          "anyYear": {
+            "type": "boolean",
+            "description": "True if a quarter was named without its year and Trace doesn't know yet which is the newest. The year is then a guess."
           },
           "calendar": {
             "type": "boolean",

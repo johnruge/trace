@@ -37,7 +37,10 @@ func (q Quarter) Is(w Wanted) bool {
 	named := func(year, quarter int) bool {
 		return (w.Year == 0 || w.Year == year) && (w.Quarter == 0 || w.Quarter == quarter)
 	}
-	return (w.Fiscal || !w.Calendar) && named(q.p.fiscal()) || (w.Calendar || !w.Fiscal) && named(q.p.calendar())
+	if w.Calendar && !w.Fiscal || q.p.year == 0 {
+		return named(q.p.calendar())
+	}
+	return named(q.p.fiscal())
 }
 
 // NewestQuarter is the newest quarter that has figures.

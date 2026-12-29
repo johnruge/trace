@@ -52,9 +52,9 @@ Apple revenue recognition policy => AAPL accounting [revenue recognition, policy
 Tesla gross margin 2024 => TSLA discussion [gross margin] (covers 2024)
 GE revenue from 2021 to 2023 => GE =revenue (covers 2021 to 2023)
 netflix free cash flow last year => NFLX discussion [free cash flow] (covers 2025)
-Tesla profit first quarter => TSLA =net_income (covers Q1 2026)
+Tesla profit first quarter => TSLA =net_income (covers the newest Q1)
 servicenow revenue 2022 vs 2023 => NOW =revenue (covers 2022 to 2023)
-Tesla deliveries Q3 => TSLA [deliveries] (covers Q3 2026)
+Tesla deliveries Q3 => TSLA [deliveries] (covers the newest Q3)
 Tesla revenue in 2030 => TSLA =revenue [2030] future
 
 # Events and dates
@@ -88,7 +88,7 @@ Why did Apple's CFO leave? => AAPL leadership
 Why did it fall? => why (filed since Nov 27, 2026) no_company
 And in 2022? => (filed in 2022) no_company
 what about their debt => borrowing no_company
-First quarter results? => earnings (covers Q1 2026) no_company
+First quarter results? => earnings (covers the newest Q1) no_company
 Capital expenditures last year => =capex (newest reported year) no_company
 revenue => =revenue no_company
 cash => =cash no_company
@@ -177,13 +177,13 @@ Tesla revenue last month => TSLA =revenue (newest reported quarter)
 Tesla revenue recently => TSLA =revenue (newest reported quarter)
 latest Tesla 10-K recently filed => TSLA 10-K (filed since Sep 28, 2026)
 Tesla 10-K last year => TSLA 10-K (covers 2025)
-Tesla cash on December 31, 2023 => TSLA =cash (covers Q4 2023)
+Tesla cash on December 31, 2023 => TSLA =cash (covers calendar Q4 2023)
 Tesla revenue Q1 to Q3 2024 => TSLA =revenue (covers 2024, by quarter)
 Tesla layoffs between March and June 2024 => TSLA layoffs (filed from Mar 1, 2024 to Jun 30, 2024)
 Tesla lawsuits after March 2024 and before June 2024 => TSLA legal (filed from Apr 1, 2024 to May 31, 2024)
 Tesla lawsuits after 2024 and before 2020 => TSLA legal
 Tesla layoffs Q4 => TSLA layoffs (filed since Oct 1, 2026)
-Tesla deliveries Q4 => TSLA [deliveries] (covers Q4 2025)
+Tesla deliveries Q4 => TSLA [deliveries] (covers the newest Q4)
 NVDA revenue fiscal Q1 2027 => NVDA =revenue (covers fiscal Q1 2027)
 NVDA guidance Q1 2027 => NVDA guidance [2027]
 AAPL revenue calendar 2024 => AAPL =revenue (covers calendar 2024)
@@ -278,10 +278,10 @@ What was Apple's net income in the last full fiscal year? => AAPL =net_income (n
 Tesla revenue last 5 fiscal years => TSLA =revenue (covers 2021 to 2025)
 Tesla full year 2024 revenue => TSLA =revenue (covers 2024)
 Tesla full-year net income => TSLA =net_income (newest reported year)
-Nvidia revenue this fiscal year => NVDA =revenue (covers 2026)
+Nvidia revenue this fiscal year => NVDA =revenue (covers calendar 2026)
 Meta revenue per user => META =revenue [user]
 Tesla biggest revenue quarter ever => TSLA =revenue
-Walmart cash as of January 31, 2025 => WMT =cash (covers Q1 2025)
+Walmart cash as of January 31, 2025 => WMT =cash (covers calendar Q1 2025)
 Tesla revenue per share => TSLA [revenue per share]
 
 # "Full year" is a date only for figures and annual reports
@@ -308,7 +308,7 @@ How did Microsoft do last quarter: revenue, operating income, net income and EPS
 Costco revenue and net income last quarter vs a year ago => COST =revenue =net_income (newest reported quarter)
 Apple revenue compared to the same quarter last year => AAPL =revenue
 Tesla EPS year over year => TSLA =eps
-Tesla revenue a year ago => TSLA =revenue (covers 2025)
+Tesla revenue a year ago => TSLA =revenue (covers calendar 2025)
 Tesla layoffs versus a year ago => TSLA layoffs (filed in 2025)
 Nvidia revenue 2025 vs 2024 => NVDA =revenue (covers 2024 to 2025)
 Which executives left or joined Tesla in the second half of 2026? => TSLA leadership (filed since Jul 1, 2026)

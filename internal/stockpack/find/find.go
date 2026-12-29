@@ -76,7 +76,10 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 	inNews := q.Form == "8-K" || q.Item != ""
 	switch {
 	case q.Topic == "" && q.Figure == "" && q.Item == "" && len(q.Words) == 0:
-		err = s.newest(ctx, &r, list, q, limit)
+		var wait bool
+		if wait, err = s.ownDates(ctx, deadline, v, &r, list, &q); !wait && err == nil {
+			err = s.newest(ctx, &r, list, q, limit)
+		}
 	case len(q.Figures) > 0 && (q.Topic == "" || q.Topic == "earnings") && len(q.Words) == 0 && !inNews:
 		err = s.figures(ctx, deadline, v, &r, list, q, in.Q, limit)
 		if err == nil && len(r.Results) == 0 && r.Status != Fetching {
@@ -327,20 +330,8 @@ func (s *Service) passage(f sec.Filing, d filings.Document, p passages.Passage, 
 }
 
 func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
-	if p := q.Period; p != nil && p.Fiscal && p.Year > 0 {
-		exact, err := s.fiscalDates(ctx, deadline, v, list, q)
-		if onItsWay(err) { // other dates could lead to the wrong year
-			r.fetching(err)
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if exact != nil {
-			q.Period, r.Understood.Period = exact, exact
-		} else {
-			r.say("Trace couldn't find when this fiscal period was, so ordinary dates were used.")
-		}
+	if wait, err := s.ownDates(ctx, deadline, v, r, list, &q); wait || err != nil {
+		return err
 	}
 	c := choose(list, q, s.Now())
 	r.Searched.Forms, r.Searched.From, r.Searched.To, r.Searched.Matching = c.forms, c.from, c.to, c.matching
@@ -449,10 +440,34 @@ func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *
 	return s.addFilings(ctx, r, bare[:min(len(bare), limit-len(r.Results))], "Listed under this topic, but no matching passage found", c.outside)
 }
 
+// ownDates gives a named quarter or year in the question its real days: "Q1" and
+// "2025" are the company's own, unless "calendar" was said. wait is true if they
+// are still being fetched, and the reply says so.
+func (s *Service) ownDates(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q *ask.Question) (wait bool, err error) {
+	p := q.Period
+	if p == nil || p.Basis != "covers" || p.Year == 0 || p.Calendar {
+		return false, nil
+	}
+	exact, err := s.fiscalDates(ctx, deadline, v, r, list, *q)
+	if onItsWay(err) { // other dates could lead to the wrong year
+		r.fetching(err)
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if exact != nil {
+		q.Period, r.Understood.Period = exact, exact
+	} else if p.Fiscal {
+		r.say("Trace couldn't find when this fiscal period was, so ordinary dates were used.")
+	}
+	return false, nil
+}
+
 // fiscalDates finds the real days of a company's own year or quarter: Nvidia's
 // fiscal 2025 began in January 2024. It returns nil if they can't be found, and an
 // error that is onItsWay if they may be soon.
-func (s *Service) fiscalDates(ctx, deadline context.Context, v filings.Visitor, list sec.List, q ask.Question) (*ask.Period, error) {
+func (s *Service) fiscalDates(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question) (*ask.Period, error) {
 	facts, checked, err := s.Library.Figures(ctx, q.Company.CIK)
 	if err != nil {
 		return nil, err
@@ -470,6 +485,9 @@ func (s *Service) fiscalDates(ctx, deadline context.Context, v filings.Visitor, 
 		}
 	}
 	if facts != nil { // old ones will do: a period that is over keeps its dates
+		if exact := r.explainPeriod(facts, q, wanted(q)); exact != nil {
+			return exact, nil
+		}
 		p := *q.Period
 		var ok bool
 		if p.From, p.To, ok = facts.Dates(p.Year, p.YearTo, p.Quarter); ok {

@@ -165,9 +165,10 @@ func TestAnswer(t *testing.T) {
 		{"3c by quarter", "2026-01-15", "revenue", tesla(false), Wanted{Year: 2025, YearTo: 2026, Quarters: true}, sofar, ""},
 		{"4 and 7 newest, not the tag last used in 2018", "2025-11-15", "revenue", apple(), Wanted{},
 			[]string{"102466 2025-06-29 2025-09-27 Q4 2025/Q3 2025 calculated"}, ""},
-		{"5 a quarter that means two things", "2025-11-15", "revenue", apple(), quarter3, []string{
-			"94036 2025-03-30 2025-06-28 Q3 2025/Q2 2025 reported",
-			"102466 2025-06-29 2025-09-27 Q4 2025/Q3 2025 calculated"}, ""},
+		{"5 a quarter is the company's own", "2025-11-15", "revenue", apple(), quarter3,
+			[]string{"94036 2025-03-30 2025-06-28 Q3 2025/Q2 2025 reported"}, ""},
+		{"5a without a year, the newest one", "2025-11-15", "revenue", apple(), Wanted{Quarter: 1},
+			[]string{"124300 2024-09-29 2024-12-28 Q1 2025/Q4 2024 reported"}, ""},
 		{"5b fiscal typed", "2025-11-15", "revenue", apple(), Wanted{Year: 2025, Quarter: 3, Fiscal: true},
 			[]string{"94036 2025-03-30 2025-06-28 Q3 2025/Q2 2025 reported"}, ""},
 		{"5c calendar typed", "2025-11-15", "revenue", apple(), Wanted{Year: 2025, Quarter: 3, Calendar: true},
@@ -175,12 +176,14 @@ func TestAnswer(t *testing.T) {
 		{"6 a year that means one thing", "2025-11-15", "revenue", apple(), Wanted{Year: 2024},
 			[]string{"391035 2023-10-01 2024-09-28 2024/ reported"}, ""},
 		{"8 no fourth-quarter EPS", "2025-11-15", "eps", apple(), Wanted{}, nil, "was 7.46 USD/shares"},
-		{"9 fiscal year a year ahead", "2025-12-01", "revenue", nvidia(false), quarter3, []string{
-			"35082 2024-07-29 2024-10-27 Q3 2025/Q3 2024 reported",
-			"57006 2025-07-28 2025-10-26 Q3 2026/Q3 2025 reported"}, ""},
-		{"10 a year that means two things", "2026-03-01", "revenue", nvidia(true), Wanted{Year: 2024}, []string{
-			"60922 2023-01-30 2024-01-28 2024/2023 reported",
-			"130497 2024-01-29 2025-01-26 2025/2024 reported"}, ""},
+		{"9 fiscal year a year ahead", "2025-12-01", "revenue", nvidia(false), quarter3,
+			[]string{"35082 2024-07-29 2024-10-27 Q3 2025/Q3 2024 reported"}, ""},
+		{"9b without a year, the newest one", "2025-12-01", "revenue", nvidia(false), Wanted{Quarter: 3},
+			[]string{"57006 2025-07-28 2025-10-26 Q3 2026/Q3 2025 reported"}, ""},
+		{"10 a year is the company's own", "2026-03-01", "revenue", nvidia(true), Wanted{Year: 2024},
+			[]string{"60922 2023-01-30 2024-01-28 2024/2023 reported"}, ""},
+		{"10b calendar typed", "2026-03-01", "revenue", nvidia(true), Wanted{Year: 2024, Calendar: true},
+			[]string{"130497 2024-01-29 2025-01-26 2025/2024 reported"}, ""},
 		{"11 fourth quarter by subtraction", "2026-03-01", "revenue", nvidia(true), Wanted{},
 			[]string{"68127 2025-10-27 2026-01-25 Q4 2026/Q4 2025 calculated"}, ""},
 		{"12 EPS is never subtracted", "2026-03-01", "eps", nvidia(true), Wanted{Year: 2025, Quarter: 4, Fiscal: true},
@@ -216,6 +219,33 @@ func TestAnswer(t *testing.T) {
 				t.Errorf("note %q lacks %q", a.Note, tt.note)
 			}
 		})
+	}
+}
+
+func TestMeaning(t *testing.T) {
+	for name, tt := range map[string]struct {
+		c    *company
+		w    Wanted
+		want string // from, to, year, quarter, own; the other one's from and to
+	}{
+		"Apple's first quarter":      {apple(), Wanted{Quarter: 1}, "2024-09-29 2024-12-28 2025 1 true; 2024-12-29 2025-03-29"},
+		"the calendar's":             {apple(), Wanted{Year: 2025, Quarter: 1, Calendar: true}, "2024-12-29 2025-03-29 2025 1 false"},
+		"fiscal needs no other":      {apple(), Wanted{Year: 2025, Quarter: 1, Fiscal: true}, "2024-09-29 2024-12-28 2025 1 true"},
+		"Nvidia's year":              {nvidia(true), Wanted{Year: 2025}, "2024-01-29 2025-01-26 2025 0 true; 2025-01-27 2026-01-25"},
+		"an ordinary year":           {tesla(true), Wanted{Year: 2025, Quarter: 3}, "2025-07-01 2025-09-30 2025 3 false"},
+		"not reported":               {apple(), Wanted{Year: 2031, Quarter: 1}, ""},
+		"the newest isn't by a name": {apple(), Wanted{}, ""},
+	} {
+		got := ""
+		if m, ok := tt.c.load(t).Meaning(tt.w); ok {
+			got = fmt.Sprint(m.From, " ", m.To, " ", m.Year, " ", m.Quarter, " ", m.Own)
+			if m.Other != nil {
+				got += "; " + m.Other.From + " " + m.Other.To
+			}
+		}
+		if got != tt.want {
+			t.Errorf("%s: got %q, want %q", name, got, tt.want)
+		}
 	}
 }
 
