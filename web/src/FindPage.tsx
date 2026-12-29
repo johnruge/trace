@@ -45,9 +45,10 @@ export function FindPage({ q }: { q: string }) {
   return (
     <>
       <div className="intro">
-        <h1>See what a company reported, in its own filings.</h1>
-        <p className="small">
-          Every number and quote links to its place in an SEC filing. No AI, no account needed. <Link href="/agents">Connect your agent →</Link>
+        <h1>See what a company has reported in its filings.</h1>
+        <p>
+          A quick tool that helps you, or your agents, do and check financial research. It follows fixed rules, not AI:
+          the same question about the same filings always gets the same answer, with links to the source. No login needed.
         </p>
       </div>
       {/* The action makes this work as an ordinary form too. */}
@@ -68,7 +69,7 @@ export function FindPage({ q }: { q: string }) {
             spellCheck={false}
             enterKeyHint="search"
           />
-          <button>Find</button>
+          <button>Search</button>
           {q && <Link className="small clear" href="/">Clear</Link>}
         </div>
         {reading && <Reading understood={reading.understood} old={reading.old} />}
