@@ -25,8 +25,23 @@ body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }
 
 /* The top is the same with and without results, so nothing jumps. */
 main { flex: 1; width: 100%; max-width: var(--wide); margin: 0 auto; padding: 3rem 1.25rem; overflow-wrap: anywhere; }
-/* Long lines are hard to read, so pages of plain text use only part of the width. */
-main:is(.about, .agents, .missing) > * { max-width: 46rem; }
+/* Pages of plain text: a narrow column in the middle, with the details folded. */
+.prose { max-width: 46rem; margin: 0 auto; }
+.prose > h1, .lede, main.missing { text-align: center; }
+.prose > h1 { font-size: 1.5rem; }
+.lede { max-width: 36rem; margin: 0 auto 2.5rem; color: var(--muted); text-wrap: balance; }
+.notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; margin-bottom: 2.5rem; }
+.notes section { border-top: 2px solid var(--ink); padding-top: 0.75rem; }
+.notes h2 { margin: 0 0 0.25rem; }
+.notes p { font-size: 0.8125rem; color: var(--muted); margin: 0; }
+.fold { border-top: 1px solid var(--hair); padding: 0.75rem 0; }
+.fold:last-of-type { border-bottom: 1px solid var(--hair); }
+.copy + .fold { margin-top: 2.5rem; }
+.fold > summary { display: flex; justify-content: space-between; font-weight: 600; list-style: none; cursor: pointer; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "+"; color: var(--muted); font-weight: 400; }
+.fold[open] > summary::after { content: "–"; }
+.fold > :not(summary) { margin-top: 0.75rem; font-size: 0.8125rem; }
 .intro { margin-bottom: 1.5rem; }
 .intro h1 { font-size: 1.25rem; margin-bottom: 0.25rem; }
 .intro p { max-width: 60rem; color: var(--muted); text-wrap: balance; }
@@ -110,6 +125,7 @@ mark { background: var(--mark); color: inherit; text-decoration: underline; text
 mark:focus { outline: none; }
 
 .copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; margin-bottom: 1rem; }
+.copy [role="status"]:empty { margin-left: -1rem; } /* no gap until it says something */
 .copy code { flex: 1 1 16rem; min-width: 0; padding: 0.5rem 0.75rem; background: #f6f6f6; font: inherit; font-size: 0.8125rem; }
 
 footer { width: 100%; max-width: var(--wide); margin: 0 auto; padding: 1.5rem 1.25rem; color: var(--muted); font-size: 0.6875rem; }
@@ -126,6 +142,7 @@ noscript .fallback { max-width: var(--wide); margin: 0 auto; padding: 0 1.25rem 
 }
 /* Fingers need bigger targets than a mouse does. */
 @media (pointer: coarse) {
+  .fold > summary { align-items: center; min-height: 44px; }
   button, .views a, .top a, .links a, .recent a, .suggestions a, .clear { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 }
 @media (max-width: 60rem) {
@@ -134,6 +151,7 @@ noscript .fallback { max-width: var(--wide); margin: 0 auto; padding: 0 1.25rem 
   .filing blockquote { margin-top: 0.75rem; }
 }
 @media (max-width: 40rem) {
+  .notes { grid-template-columns: minmax(0, 1fr); }
   main { padding-top: 2rem; }
   /* Below 16px, iPhones zoom in when an input is tapped. */
   input:not(.unseen), .ask button { font-size: 16px; }
