@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/johnruge/trace/internal/core/accounts"
 	"github.com/johnruge/trace/internal/core/fetch"
 	"github.com/johnruge/trace/internal/core/httpapi"
 	"github.com/johnruge/trace/internal/stockpack/filings"
@@ -128,17 +127,13 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, demo *Demo) error {
 	}
 	client := sec.New(cfg.SECContact, fetch.SharedLimit(db, "sec", sec.Every), transport)
 	library := filings.New(ctx, db, client, log, cfg.Limits)
-	people := &accounts.Accounts{DB: db}
 	handler, err := httpapi.New(httpapi.Config{
-		Accounts: people, Origin: cfg.Origin, Log: log, Healthy: db.Ping,
-		Packs: []func(*httpapi.Routes){find.New(library, cfg.Origin, log, demo != nil, now).Routes(people)},
+		Origin: cfg.Origin, Log: log, Healthy: db.Ping,
+		Packs: []func(*httpapi.Routes){find.New(library, cfg.Origin, log, demo != nil, now).Routes()},
 	})
 	if err != nil {
 		return err
 	}
-	background.Go(func() {
-		people.CleanUp(ctx, func(err error) { log.Error("old questions not deleted", "err", err) })
-	})
 	if cfg.KeepReady > 0 {
 		background.Go(func() { library.KeepReady(ctx, cfg.KeepReady) })
 	}

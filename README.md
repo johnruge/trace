@@ -51,8 +51,8 @@ With Trace running:
     scripts/backup.sh                              # saves a file in backups/
     scripts/restore.sh backups/trace-<date>.dump   # replaces the database with it
 
-Restoring stops the site for a few seconds, keeps the replaced database under
-another name, and means signing in again. A backup doesn't include `.env`.
+Restoring stops the site for a few seconds, and keeps the replaced database under
+another name. A backup doesn't include `.env`.
 Backups stay on this computer, so copy them somewhere else too.
 
 ## Put it online

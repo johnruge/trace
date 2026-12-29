@@ -32,19 +32,6 @@ export function CopyText({ label, text }: { label: string; text: string }) {
   );
 }
 
-// ConfirmButton asks once more on the page before doing something final.
-export function ConfirmButton({ label, question, onConfirm }: { label: string; question: string; onConfirm: () => void }) {
-  const [asking, setAsking] = useState(false);
-  if (!asking) return <button type="button" onClick={() => setAsking(true)}>{label}</button>;
-  return (
-    <span className="confirm" role="group" aria-label={label}>
-      <span role="alert">{question}</span>{" "}
-      <button type="button" onClick={() => { setAsking(false); onConfirm(); }}>Yes, delete</button>{" "}
-      <button type="button" autoFocus onClick={() => setAsking(false)}>Keep</button>
-    </span>
-  );
-}
-
 // Quote shows a filing's words. React escapes them, so nothing in a filing can run.
 // whole is the section around them, for those who want more.
 export function Quote({ text, whole }: { text: string; whole?: string }) {

@@ -32,9 +32,7 @@ moment of connecting. Checking only the name would miss a public name that
 points at a private machine.
 
 ## 6. Sessions in the database, not signed tokens
-Logging out really ends a session, which a self-contained token can't do without
-extra bookkeeping. The cost is one small query per request. Only a hash of the
-cookie is stored.
+No longer used: there are no logins since decision 22.
 
 ## 7. React with Vite, not Next.js
 Go is already the server, and plain files are simple for Caddy to serve. The cost:
@@ -84,10 +82,7 @@ downloads for each visitor and for the whole site. Another website can't make it
 visitors use up these downloads: such requests are answered from saved filings only.
 
 ## 14. An account is one private key
-It raises the limits and keeps the questions someone asked. No name, email or
-password is stored, so there is almost nothing to leak, and the same key works for
-agents. Only the question is saved, for 30 days unless pinned, because asking again
-gives the results. The cost: a lost key can't be recovered.
+Undone by decision 22.
 
 ## 15. The largest companies are ready ahead of time
 Downloading is the slow part, so the newest filings of the largest companies are
@@ -142,3 +137,13 @@ year means what the company calls it, as its reports and most news do. The answe
 the days, and links to the calendar's one when it is different. The cost: comparing two
 companies' "Q1" can compare different months, unless you say "calendar".
 **Reconsider** if Trace learns to compare companies.
+
+## 22. No accounts
+An account gave 4 times the limits and kept someone's questions for 30 days. Searching
+never needed one, and the page already keeps the last 8 questions in the browser. So
+accounts mostly added keys and questions to protect. Now everyone gets the same limits,
+counted by internet address, and the server stores nothing about who asks. The cost:
+people or agents that share an address share its limits, nobody can get higher ones,
+and recent questions don't follow you to another device. **Reconsider** if agents on
+one cloud service keep running into each other's limit: then a key that only raises
+limits would be enough.

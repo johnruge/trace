@@ -26,7 +26,7 @@ body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }
 /* The top is the same with and without results, so nothing jumps. */
 main { flex: 1; width: 100%; max-width: var(--wide); margin: 0 auto; padding: 3rem 1.25rem; overflow-wrap: anywhere; }
 /* Long lines are hard to read, so pages of plain text use only part of the width. */
-main:is(.about, .agents, .account, .missing) > * { max-width: 46rem; }
+main:is(.about, .agents, .missing) > * { max-width: 46rem; }
 .intro { margin-bottom: 1.5rem; }
 .intro h1 { font-size: 1.25rem; margin-bottom: 0.25rem; }
 main:focus { outline: none; }
@@ -43,7 +43,7 @@ a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.25e
 .notice { padding: 0.75rem 1rem; border: 1px solid var(--rule); }
 .unseen { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
-button, .views a, footer a {
+button, .views a {
   font: inherit;
   font-size: 0.75rem;
   letter-spacing: 0.08em;
@@ -54,7 +54,7 @@ button, .views a, footer a {
 button { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 button:disabled { color: var(--muted); cursor: default; }
 
-input:not([type="checkbox"]):not(.unseen) {
+input:not(.unseen) {
   display: block;
   width: 100%;
   padding: 0.5rem 0;
@@ -66,9 +66,8 @@ input:not([type="checkbox"]):not(.unseen) {
   font: inherit;
   font-size: 1rem;
 }
-input:not([type="checkbox"]):focus { outline: none; border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
+input:focus { outline: none; border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
 input::placeholder { color: var(--muted); opacity: 1; }
-button.find { margin: 1.25rem 0; }
 .ask { display: flex; align-items: baseline; gap: 1.5rem; }
 .ask input:not(.unseen) { flex: 1; min-width: 0; }
 
@@ -79,7 +78,7 @@ button.find { margin: 1.25rem 0; }
 .old { opacity: 0.5; }
 
 .recent { margin-top: 2.5rem; }
-.recent ul, .suggestions, .saved { list-style: none; padding: 0; }
+.recent ul, .suggestions { list-style: none; padding: 0; }
 
 .results { margin-top: 1rem; }
 .results ol { list-style: none; padding: 0; margin: 1.5rem 0; }
@@ -109,13 +108,9 @@ mark:focus { outline: none; }
 
 .copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1rem; margin-bottom: 1rem; }
 .copy code { flex: 1 1 16rem; min-width: 0; padding: 0.5rem 0.75rem; background: #f6f6f6; font: inherit; font-size: 0.8125rem; }
-.saved li { padding: 0.5rem 0; border-top: 1px solid var(--hair); }
-.saved span { display: block; }
-.switch { display: inline-flex; align-items: center; gap: 0.5rem; }
 
 footer { width: 100%; max-width: var(--wide); margin: 0 auto; padding: 1.5rem 1.25rem; color: var(--muted); font-size: 0.6875rem; }
 footer p { margin: 0; padding-top: 1rem; border-top: 1px solid var(--hair); }
-footer a { font-size: 0.6875rem; }
 
 /* What is in the page before React draws. The delay stops it flashing. */
 .fallback { animation: appear 0s 1.5s both; }
@@ -128,8 +123,7 @@ noscript .fallback { max-width: var(--wide); margin: 0 auto; padding: 0 1.25rem 
 }
 /* Fingers need bigger targets than a mouse does. */
 @media (pointer: coarse) {
-  button, .views a, .top a, footer a, .links a, .recent a, .suggestions a, .saved a, .clear { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
-  .switch { min-height: 44px; }
+  button, .views a, .top a, .links a, .recent a, .suggestions a, .clear { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 }
 @media (max-width: 60rem) {
   .results article { grid-template-columns: minmax(0, 1fr); }
@@ -139,5 +133,5 @@ noscript .fallback { max-width: var(--wide); margin: 0 auto; padding: 0 1.25rem 
 @media (max-width: 40rem) {
   main { padding-top: 2rem; }
   /* Below 16px, iPhones zoom in when an input is tapped. */
-  input:not([type="checkbox"]):not(.unseen) { font-size: 16px; }
+  input:not(.unseen) { font-size: 16px; }
 }

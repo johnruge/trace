@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/johnruge/trace/internal/core/accounts"
 	"github.com/johnruge/trace/internal/core/httpapi"
 	"github.com/johnruge/trace/internal/core/mcp"
 	"github.com/johnruge/trace/internal/stockpack/ask"
@@ -28,8 +27,7 @@ const (
 	pageWait  = 8 * time.Second
 	agentWait = 20 * time.Second
 
-	memberTimes = 4 // how many times higher every limit is with an account
-	atOnce      = 4 // large texts being searched or shown at the same time
+	atOnce = 4 // large texts being searched or shown at the same time
 
 	// Finished pages stay in memory until they are sent, and some readers are slow.
 	pagesAtOnce, pagesEach = 16, 3
@@ -38,21 +36,10 @@ const (
 	leastPart = 500
 )
 
-// limit is how often one visitor may do something in a minute.
-type limit struct{ guests, members *httpapi.Limiter }
+func perMinute(n int) *httpapi.Limiter { return httpapi.NewLimiter(n, time.Minute) }
 
-func perMinute(n int) limit {
-	return limit{httpapi.NewLimiter(n, time.Minute), httpapi.NewLimiter(n*memberTimes, time.Minute)}
-}
-
-func (l limit) allows(v httpapi.Visitor) bool {
-	if v.Account != nil {
-		return l.members.Allow(v.Key)
-	}
-	return l.guests.Allow(v.Key)
-}
-
-type limits struct{ understand, find, document, original limit }
+// limits are how often one visitor may do each thing.
+type limits struct{ understand, find, document, original *httpapi.Limiter }
 
 // New prepares the search. demo says the companies are invented.
 func New(library *filings.Library, origin *url.URL, log *slog.Logger, demo bool, now func() time.Time) *Service {
@@ -61,9 +48,8 @@ func New(library *filings.Library, origin *url.URL, log *slog.Logger, demo bool,
 		reading: make(chan struct{}, atOnce), sending: sending{by: map[string]int{}}}
 }
 
-// Routes adds the search to the site. saved keeps the questions of people with
-// accounts.
-func (s *Service) Routes(saved *accounts.Accounts) func(*httpapi.Routes) {
+// Routes adds the search to the site.
+func (s *Service) Routes() func(*httpapi.Routes) {
 	site := strings.TrimSuffix(s.Origin.String(), "/")
 	file := func(kind string, body []byte) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
@@ -74,23 +60,17 @@ func (s *Service) Routes(saved *accounts.Accounts) func(*httpapi.Routes) {
 	}
 	search := func(ctx context.Context, r *http.Request, in Asked, wait time.Duration) (Reply, error) {
 		v := httpapi.VisitorOf(r)
-		reply, err := s.Find(ctx, filings.Visitor{Key: v.Key, Address: v.Address, Member: v.Account != nil, SavedOnly: v.Passive}, in, wait)
-		if err == nil && v.Account != nil && v.Account.SaveQuestions && reply.Understood.Company != nil {
-			if err := saved.Remember(ctx, v.Account.ID, in.Q); err != nil {
-				s.Log.Error("question not saved", "err", err)
-			}
-		}
-		return reply, err
+		return s.Find(ctx, filings.Visitor{Key: v.Key, SavedOnly: v.Passive}, in, wait)
 	}
 	agents := mcp.New(mcp.Config{
 		Name: "trace", Version: "1.0.0", Instructions: Instructions, Origin: s.Origin, Log: s.Log,
 		Tools: Tools(func(ctx context.Context, r *http.Request, in Asked) (Reply, error) {
-			if !s.limits.find.allows(httpapi.VisitorOf(r)) {
+			if !s.limits.find.Allow(httpapi.VisitorOf(r).Key) {
 				return Reply{}, Problem("Too many searches. Wait a minute and try again.")
 			}
 			return search(ctx, r, in, agentWait)
 		}, func(ctx context.Context, r *http.Request, id int64, start, most int) (any, error) {
-			if !s.limits.document.allows(httpapi.VisitorOf(r)) {
+			if !s.limits.document.Allow(httpapi.VisitorOf(r).Key) {
 				return nil, Problem("Too many requests. Wait a minute and try again.")
 			}
 			part, err := s.part(ctx, id, start, most)
@@ -104,7 +84,7 @@ func (s *Service) Routes(saved *accounts.Accounts) func(*httpapi.Routes) {
 	return func(routes *httpapi.Routes) {
 		routes.Public("GET /api/understand", s.handleUnderstand)
 		routes.Public("GET /api/find", func(w http.ResponseWriter, r *http.Request) {
-			if !s.limits.find.allows(httpapi.VisitorOf(r)) {
+			if !s.limits.find.Allow(httpapi.VisitorOf(r).Key) {
 				httpapi.SlowDown(w, time.Minute)
 				return
 			}
@@ -144,7 +124,7 @@ func asked(w http.ResponseWriter, r *http.Request) (Asked, bool) {
 }
 
 func (s *Service) handleUnderstand(w http.ResponseWriter, r *http.Request) {
-	if !s.limits.understand.allows(httpapi.VisitorOf(r)) {
+	if !s.limits.understand.Allow(httpapi.VisitorOf(r).Key) {
 		httpapi.SlowDown(w, time.Minute)
 		return
 	}
@@ -224,7 +204,7 @@ func numbers(w http.ResponseWriter, r *http.Request, names ...string) ([]int, bo
 }
 
 func (s *Service) handleDocument(w http.ResponseWriter, r *http.Request) {
-	if !s.limits.document.allows(httpapi.VisitorOf(r)) {
+	if !s.limits.document.Allow(httpapi.VisitorOf(r).Key) {
 		httpapi.SlowDown(w, time.Minute)
 		return
 	}
@@ -331,7 +311,7 @@ func (s *Service) failed(w http.ResponseWriter, r *http.Request, err error) bool
 // someone opens it outside the frame it is made for.
 func (s *Service) handleOriginal(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox")
-	if !s.limits.original.allows(httpapi.VisitorOf(r)) {
+	if !s.limits.original.Allow(httpapi.VisitorOf(r).Key) {
 		w.Header().Set("Retry-After", "60")
 		sorry(w, http.StatusTooManyRequests, "Too many filings opened. Wait a minute, or use the text view.")
 		return
@@ -344,7 +324,7 @@ func (s *Service) handleOriginal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	visitor := httpapi.VisitorOf(r).Address
+	visitor := httpapi.VisitorOf(r).Key
 	page, err := []byte(nil), filings.ErrBusy
 	if s.sending.start(visitor) {
 		defer s.sending.end(visitor)

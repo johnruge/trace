@@ -6,7 +6,6 @@ export type Range = { start: number; end: number }; // bytes in the document's t
 export type Page =
   | { name: "find"; q: string }
   | { name: "document"; id: number | null; range: Range | null; badRange: boolean; q: string; view: "filing" | "text" }
-  | { name: "account" }
   | { name: "about" }
   | { name: "agents" }
   | { name: "missing" };
@@ -16,7 +15,6 @@ export function readAddress(path: string, search: string): Page {
   const q = (params.get("q") ?? "").trim();
   const clean = path.replace(/\/+$/, "") || "/";
   if (clean === "/") return { name: "find", q };
-  if (clean === "/account") return { name: "account" };
   if (clean === "/about") return { name: "about" };
   if (clean === "/agents") return { name: "agents" };
   if (clean.startsWith("/documents/")) {

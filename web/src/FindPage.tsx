@@ -1,7 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { type AccountState } from "./App.tsx";
 import { findAddress } from "./address.ts";
-import { api, type Understood } from "./api.ts";
+import { type Understood } from "./api.ts";
 import { go, Link } from "./navigation.tsx";
 import { useTitle } from "./parts.tsx";
 import { readingRows } from "./reading.ts";
@@ -10,7 +9,7 @@ import { Results } from "./Results.tsx";
 import { useFind } from "./useFind.ts";
 import { useUnderstood } from "./useUnderstood.ts";
 
-export function FindPage({ q, account }: { q: string; account: AccountState }) {
+export function FindPage({ q }: { q: string }) {
   const [text, setText] = useState(q);
   const [searchedFor, setSearchedFor] = useState(q);
   const [search, searchAgain] = useFind(q);
@@ -31,11 +30,9 @@ export function FindPage({ q, account }: { q: string; account: AccountState }) {
     if (!q) input.current?.focus();
   }, [q]);
 
-  // Signed-in questions are kept by the server, and only if the person wants that.
-  const signedOut = account !== null && account !== "unreachable" && !account.signedIn;
   useEffect(() => {
-    if (q && signedOut) rememberRecent(q);
-  }, [q, signedOut]);
+    if (q) rememberRecent(q);
+  }, [q]);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -79,7 +76,7 @@ export function FindPage({ q, account }: { q: string; account: AccountState }) {
       {search ? (
         <Results q={q} search={search} searchAgain={searchAgain} />
       ) : (
-        !text && <Recent account={account} />
+        !text && <Recent />
       )}
     </>
   );
@@ -99,31 +96,15 @@ function Reading({ understood, old }: { understood: Understood; old: boolean }) 
   );
 }
 
-function Recent({ account }: { account: AccountState }) {
-  const signedIn = account !== null && account !== "unreachable" && account.signedIn;
-  const [questions, setQuestions] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (account === null) return;
-    if (!signedIn) return setQuestions(loadRecent());
-    let gone = false;
-    setQuestions([]);
-    api.questions().then(
-      (reply) => { if (!gone) setQuestions((reply.questions ?? []).slice(0, 8).map((saved) => saved.q)); },
-      () => {}, // the list is only a shortcut
-    );
-    return () => { gone = true; };
-  }, [account, signedIn]);
-
+function Recent() {
+  const [questions, setQuestions] = useState(loadRecent);
   if (questions.length === 0) return null;
   return (
-    <section className="recent small" aria-label={signedIn ? "Saved questions" : "Recent questions"}>
+    <section className="recent small" aria-label="Recent questions">
       <ul>
-        {questions.map((q, i) => <li key={i}><Link href={findAddress(q)}>{q}</Link></li>)}
+        {questions.map((q) => <li key={q}><Link href={findAddress(q)}>{q}</Link></li>)}
       </ul>
-      {signedIn
-        ? <Link href="/account">All saved questions</Link>
-        : <button type="button" onClick={() => { clearRecent(); setQuestions([]); }}>Clear recent</button>}
+      <button type="button" onClick={() => { clearRecent(); setQuestions([]); }}>Clear recent</button>
     </section>
   );
 }

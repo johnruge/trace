@@ -2,7 +2,6 @@ package httpapi_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,9 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/johnruge/trace/internal/core/accounts"
 	"github.com/johnruge/trace/internal/core/httpapi"
-	"github.com/johnruge/trace/internal/store/storetest"
 )
 
 func site(t *testing.T, origin string) http.Handler {
@@ -28,16 +25,20 @@ func siteWith(t *testing.T, origin string, healthy func(context.Context) error) 
 	u, _ := url.Parse(origin)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h, err := httpapi.New(httpapi.Config{
-		Accounts: &accounts.Accounts{DB: storetest.New(t)}, Origin: u, Log: log,
+		Origin: u, Log: log,
 		Healthy: healthy,
 		Packs: []func(*httpapi.Routes){func(r *httpapi.Routes) {
 			r.Public("GET /api/find", func(w http.ResponseWriter, r *http.Request) {
 				v := httpapi.VisitorOf(r)
 				fmt.Fprintf(w, "%s passive=%v", v.Key, v.Passive)
 			})
-			r.Private("GET /api/pack", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "secret") })
-			r.Private("GET /api/panic", func(http.ResponseWriter, *http.Request) { panic("internal detail") })
-			r.Private("GET /api/broken", func(w http.ResponseWriter, r *http.Request) {
+			r.Public("/mcp", func(w http.ResponseWriter, r *http.Request) {
+				if _, err := io.ReadAll(r.Body); err != nil {
+					httpapi.Error(w, http.StatusBadRequest, "bad_request", "too long")
+				}
+			})
+			r.Public("GET /api/understand", func(http.ResponseWriter, *http.Request) { panic("internal detail") })
+			r.Public("GET /api/documents/{id}", func(w http.ResponseWriter, r *http.Request) {
 				httpapi.Internal(w, r, log, errors.New("internal detail"))
 			})
 		}},
@@ -58,44 +59,40 @@ func send(h http.Handler, method, path, body string, edit func(*http.Request)) *
 	return w
 }
 
-// join makes an account, and returns its key and the browser's cookie.
-func join(t *testing.T, h http.Handler) (string, *http.Cookie) {
-	t.Helper()
-	w := send(h, "POST", "/api/account", "", nil)
-	var out struct{ Key string }
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusCreated || len(w.Result().Cookies()) != 1 {
-		t.Fatalf("new account: %d %s", w.Code, w.Body)
-	}
-	return out.Key, w.Result().Cookies()[0]
-}
-
-func bearer(key string) func(*http.Request) {
-	return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+key) }
-}
-
-func TestPrivateUnlessListed(t *testing.T) {
+func TestOnlyListedAddressesExist(t *testing.T) {
 	t.Parallel()
 	h := site(t, "https://trace.example")
-	for _, p := range []string{"POST /api/logout", "PATCH /api/account", "DELETE /api/account", "GET /api/questions", "DELETE /api/questions",
-		"PATCH /api/questions/1", "DELETE /api/questions/1", "GET /api/pack", "GET /api/panic", "GET /api/nothing", "GET /", "GET /api/login"} {
+	// The first four are from when there were accounts.
+	for _, p := range []string{"POST /api/account", "GET /api/account", "POST /api/login", "GET /api/questions", "GET /api/nothing", "GET /"} {
 		method, path, _ := strings.Cut(p, " ")
-		if w := send(h, method, path, "", nil); w.Code != http.StatusUnauthorized {
-			t.Errorf("%s without an account: got %d, want 401", p, w.Code)
+		if w := send(h, method, path, "", nil); w.Code != http.StatusNotFound || len(w.Result().Cookies()) > 0 {
+			t.Errorf("%s: got %d, want 404", p, w.Code)
 		}
 	}
-	for _, p := range []string{"/api/find", "/api/account"} {
-		if w := send(h, "GET", p, "", nil); w.Code != http.StatusOK || len(w.Header().Values("Access-Control-Allow-Origin")) > 0 {
-			t.Errorf("%s: got %d", p, w.Code)
-		}
+	if w := send(h, "GET", "/api/find", "", nil); w.Code != http.StatusOK || len(w.Header().Values("Access-Control-Allow-Origin")) > 0 {
+		t.Errorf("find: got %d", w.Code)
 	}
 	if w := send(h, "GET", "/api/health", "", nil); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
 		t.Errorf("health: %d %q", w.Code, w.Body)
 	}
 }
 
+// Agents that were given a key before must keep working.
+func TestAnOldKeyIsIgnored(t *testing.T) {
+	t.Parallel()
+	h := site(t, "https://trace.example")
+	w := send(h, "GET", "/api/find", "", func(r *http.Request) {
+		r.RemoteAddr = "9.9.9.9:1"
+		r.Header.Set("Authorization", "Bearer trace_old")
+	})
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Body.String(), "9.9.9.9 ") {
+		t.Errorf("got %d %s", w.Code, w.Body)
+	}
+}
+
 func TestAnUnlistedPublicAddressStopsTheServer(t *testing.T) {
 	u, _ := url.Parse("https://trace.example")
-	_, err := httpapi.New(httpapi.Config{Origin: u, Accounts: &accounts.Accounts{}, Packs: []func(*httpapi.Routes){func(r *httpapi.Routes) {
+	_, err := httpapi.New(httpapi.Config{Origin: u, Packs: []func(*httpapi.Routes){func(r *httpapi.Routes) {
 		r.Public("GET /api/oops", func(http.ResponseWriter, *http.Request) {})
 	}}})
 	if err == nil || !strings.Contains(err.Error(), "/api/oops") {
@@ -103,68 +100,27 @@ func TestAnUnlistedPublicAddressStopsTheServer(t *testing.T) {
 	}
 }
 
-func TestAccountByKeyAndByCookie(t *testing.T) {
-	t.Parallel()
-	h := site(t, "https://trace.example")
-	key, c := join(t, h)
-	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || !strings.HasPrefix(c.Name, "__Host-") || strings.Contains(c.Value, key) {
-		t.Errorf("weak cookie: %+v", c)
-	}
-	cookie := func(r *http.Request) { r.AddCookie(c) }
-	for name, edit := range map[string]func(*http.Request){"key": bearer(key), "cookie": cookie} {
-		if w := send(h, "GET", "/api/pack", "", edit); w.Code != 200 || w.Body.String() != "secret" {
-			t.Errorf("by %s: %d %s", name, w.Code, w.Body)
-		}
-		if w := send(h, "GET", "/api/find", "", edit); !strings.HasPrefix(w.Body.String(), "account ") {
-			t.Errorf("by %s: counted as %s", name, w.Body)
-		}
-	}
-	if w := send(h, "POST", "/api/login", `{"key":" `+key+` "}`, nil); w.Code != http.StatusNoContent || len(w.Result().Cookies()) != 1 {
-		t.Errorf("login: %d %s", w.Code, w.Body)
-	}
-	if w := send(h, "GET", "/api/find", "", bearer("trace_wrong")); w.Code != http.StatusUnauthorized {
-		t.Errorf("wrong key: got %d, want 401", w.Code)
-	}
-
-	if w := send(h, "POST", "/api/logout", "", cookie); w.Code != http.StatusNoContent {
-		t.Errorf("logout: %d", w.Code)
-	}
-	if w := send(h, "GET", "/api/pack", "", cookie); w.Code != http.StatusUnauthorized {
-		t.Errorf("old cookie after logout: got %d, want 401", w.Code)
-	}
-	if w := send(h, "DELETE", "/api/account", "", bearer(key)); w.Code != http.StatusNoContent {
-		t.Errorf("delete: %d", w.Code)
-	}
-	if w := send(h, "GET", "/api/pack", "", bearer(key)); w.Code != http.StatusUnauthorized {
-		t.Errorf("deleted account: got %d, want 401", w.Code)
-	}
-}
-
 func TestLimits(t *testing.T) {
 	t.Parallel()
 	h := site(t, "https://trace.example")
-	from := func(ip string) func(*http.Request) {
+	from := func(forged int, ip string) func(*http.Request) {
 		// The first entry is forged by the visitor; only the last is Caddy's.
-		return func(r *http.Request) { r.Header.Set("X-Forwarded-For", "1.2.3.4, "+ip) }
+		return func(r *http.Request) { r.Header.Set("X-Forwarded-For", fmt.Sprintf("1.2.3.%d, %s", forged%250, ip)) }
 	}
-	for _, tc := range []struct {
-		path, body string
-		allowed    int
-		usual      int
-	}{{"/api/login", `{"key":"wrong"}`, 5, 401}, {"/api/account", "", 3, 201}} {
-		for i := range tc.allowed + 1 {
-			want := tc.usual
-			if i == tc.allowed {
-				want = http.StatusTooManyRequests
+	refused := false
+	for i := range 400 { // some are refilled while this runs
+		if w := send(h, "GET", "/api/health", "", from(i, "9.9.9.9")); w.Code == http.StatusTooManyRequests {
+			if refused = true; i < 300 || w.Header().Get("Retry-After") == "" {
+				t.Errorf("try %d was refused, Retry-After %q", i+1, w.Header().Get("Retry-After"))
 			}
-			w := send(h, "POST", tc.path, tc.body, from("9.9.9.9"))
-			if w.Code != want || (want == 429) != (w.Header().Get("Retry-After") != "") {
-				t.Errorf("%s try %d: got %d, want %d", tc.path, i+1, w.Code, want)
-			}
+			break
 		}
-		if w := send(h, "POST", tc.path, tc.body, from("8.8.8.8")); w.Code != tc.usual {
-			t.Errorf("%s from someone else: got %d, want %d", tc.path, w.Code, tc.usual)
-		}
+	}
+	if !refused {
+		t.Error("one visitor was never refused")
+	}
+	if w := send(h, "GET", "/api/health", "", from(1, "8.8.8.8")); w.Code != http.StatusNoContent {
+		t.Errorf("someone else: got %d", w.Code)
 	}
 }
 
@@ -198,7 +154,7 @@ func TestPassiveRequests(t *testing.T) {
 func TestRequestsFromOtherSitesAreRefused(t *testing.T) {
 	t.Parallel()
 	h := site(t, "https://trace.example")
-	w := send(h, "POST", "/api/account", "", func(r *http.Request) {
+	w := send(h, "POST", "/mcp", "", func(r *http.Request) {
 		r.Header.Set("Origin", "https://evil.example")
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
 	})
@@ -210,9 +166,8 @@ func TestRequestsFromOtherSitesAreRefused(t *testing.T) {
 func TestErrorsRevealNothing(t *testing.T) {
 	t.Parallel()
 	h := site(t, "https://trace.example")
-	key, _ := join(t, h)
-	for _, path := range []string{"/api/panic", "/api/broken"} {
-		w := send(h, "GET", path, "", bearer(key))
+	for _, path := range []string{"/api/understand", "/api/documents/1"} {
+		w := send(h, "GET", path, "", nil)
 		if w.Code != 500 || strings.Contains(w.Body.String(), "internal detail") {
 			t.Errorf("%s: got %d %s", path, w.Code, w.Body)
 		}
@@ -230,8 +185,9 @@ func TestUnhealthyRevealsNothing(t *testing.T) {
 func TestLargeBodyIsRefused(t *testing.T) {
 	t.Parallel()
 	h := site(t, "https://trace.example")
-	w := send(h, "POST", "/api/login", `{"key":"`+strings.Repeat("x", 5000)+`"}`, nil)
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("got %d, want 400", w.Code)
+	for size, want := range map[int]int{64 << 10: http.StatusOK, 64<<10 + 1: http.StatusBadRequest} {
+		if w := send(h, "POST", "/mcp", strings.Repeat("x", size), nil); w.Code != want {
+			t.Errorf("%d bytes: got %d, want %d", size, w.Code, want)
+		}
 	}
 }
