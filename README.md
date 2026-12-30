@@ -1,79 +1,80 @@
 # Trace
 
-What did a company report, and what did it officially announce? Trace is a free search
-tool for SEC filings that you run on your own computer, for yourself and your AI agents.
-Ask in plain words, and it points at the exact figure or passage in the exact filing.
+Trace searches what US-listed companies told the SEC. Ask in plain words, and it shows the
+number or passage, with a link to the filing. It is free, and runs on your own computer.
 
-There is no AI inside it. Rules find the place; you or your agent read the source.
+It is made for AI agents that need facts they can check, and has a page for people too.
 
-**[See the demo](https://trace-filings.vercel.app)**. It shows real saved answers. To ask your
-own questions, run it on your computer with the steps below.
+**[See the demo](https://trace-filings.vercel.app)**, which shows real saved answers.
 
     Microsoft earnings last quarter
     Nvidia guidance
     Coca-Cola dividend this year
 
+## There is no AI in it
+
+Trace is a database search. It has no language model, and it never writes an answer of its
+own. It follows fixed rules, so the same question about the same filings always gets the
+same answer.
+
+1. **It reads your question.** Rules pick out the company, the topic and the dates.
+2. **It looks that up** in the filings saved on your computer, and downloads missing ones
+   from the SEC.
+3. **It shows you the place:** the number or the company's own words, and the filing.
+
+| It can | It can't |
+|---|---|
+| Find reported results: revenue, income, earnings per share and more, with the year before | Explain, summarize or compare companies. That part is for you or your agent |
+| Find official news: leaders, directors, dividends, buybacks, debt, guidance and votes | Give share prices, forecasts or advice |
+| Open the filing around any passage, to read on | Catch everything. It is weakest on acquisitions and lawsuits |
+
 [Everything you can ask](docs/asking.md)
 
-It is best at reported results, and at official news: leaders, directors, dividends,
-buybacks, debt, guidance and votes. It can miss things, and it has no share prices,
-forecasts or advice.
+## Set it up
 
-## Run it
+You need a Mac or Linux with Git and [Docker](https://docs.docker.com/get-started/get-docker/).
+Windows with WSL may work, but nobody has tried it.
 
-You need Git and Docker with Compose, on a Mac or Linux.
-
-1. `git clone https://github.com/johnruge/trace.git && cd trace`
-2. `make setup` asks for your name and email. The SEC asks automated tools to say who is
-   using them, and they are sent only there.
-3. `docker compose up --build`
+1. Get it: `git clone https://github.com/johnruge/trace.git && cd trace`
+2. Add your name and email: `make setup`. The SEC asks who is downloading, and only the
+   SEC gets them.
+3. Start it: `docker compose up --build`
 4. Open http://localhost:8080
 
-Everyone runs their own copy because the SEC gives each user one allowance, 10 requests a
-second. Your copy has its own, keeps filings on your disk so that answers are fast, and
-sends your questions nowhere. Only your computer can reach it.
+The first start takes a few minutes. It also begins saving the newest filings of the 25
+largest companies, but you can ask about any company straight away.
 
-It starts by downloading the newest filings of the 25 largest companies, which takes
-some minutes. You can already ask; anything that isn't saved yet is fetched first.
-`KEEP_READY` in `.env` changes how many.
+## Use it your way
 
-To look around with invented data and no contact with the SEC, run this instead of
-step 3, then ask about `DEMO`:
-
-    docker compose -f compose.yaml -f compose.demo.yaml up --build
-
-It uses the same address, so stop it (Ctrl+C) before starting the real one. It has
-its own database.
-
-Filings stay in a Docker volume. `docker compose down` keeps them, and
-`docker compose down -v` deletes them. They need no backup, because everything came from
-the SEC and can be downloaded again.
-
-## Use it from an agent
-
-| Way in | Address |
+| Where | How |
 |---|---|
-| MCP, for Claude Code and other apps | `/mcp` |
-| Web API | `/api/find?q=...`, described in `/openapi.json` |
-| Introduction for agents | `/llms.txt` |
+| Your browser | Type a question at http://localhost:8080 |
+| Claude Code | `claude mcp add --scope user --transport http trace http://localhost:8080/mcp` |
+| Another agent | Give it the MCP address, `http://localhost:8080/mcp` |
+| A script | `curl "http://localhost:8080/api/find?q=microsoft+earnings+last+quarter"` |
 
-For Claude Code, in all your projects:
+The agent must run on your computer. One on a website, such as ChatGPT in the browser,
+can't reach it. Agents can read how to use Trace at `/llms.txt`, and programs at
+`/openapi.json`.
 
-    claude mcp add --scope user --transport http trace http://localhost:8080/mcp
+## Good to know
 
-The agent must run on the same computer. One on a website, such as ChatGPT in the
-browser, can't reach your copy.
+- **Why everyone runs their own:** the SEC gives each user 10 requests a second, which a
+  shared site would use up. Your own copy is also faster, and sends your questions nowhere.
+- **Stop:** Ctrl+C. Your filings are kept until you run `docker compose down -v`.
+- **Update:** `git pull --ff-only`, then step 3 again.
+- **Settings,** such as how many companies to save ahead of time, are explained in
+  [.env.example](.env.example).
+- **Try it with an invented company,** without contacting the SEC: stop Trace, run the
+  command below, and ask about `DEMO`. It has its own database.
 
-## If something goes wrong
+      docker compose -f compose.yaml -f compose.demo.yaml up --build
 
-[Open an issue](https://github.com/johnruge/trace/issues/new/choose). A wrong or missing
-answer is the most useful thing to report. Issues are public, so leave out your email
+## Something wrong, or an idea?
+
+[Open an issue](https://github.com/johnruge/trace/issues/new/choose). Wrong answers, set-up
+trouble and ways to make it nicer to use all help. Issues are public, so leave out your email
 and `.env`.
-
-## Update it
-
-    git pull --ff-only
-    docker compose up --build
 
 ## Work on it
 

@@ -43,32 +43,44 @@ export function HomePage() {
         </figure>
       )}
 
+      <h2>There is no AI in it</h2>
+      <p>
+        Trace is a database search. It has no language model, and nothing in it thinks or writes. It follows fixed
+        rules, so the same question about the same filings always gets the same answer.
+      </p>
       <div className="notes">
         <section>
-          <h2>Something to check against</h2>
-          <p>Agents can misremember numbers. Trace gives them the filing itself, so you can check what they say.</p>
+          <h3>1. It reads your question</h3>
+          <p>Rules pick out the company, the topic and the dates. “Apple dividend 2026” is all it needs.</p>
         </section>
         <section>
-          <h2>Rules, not AI</h2>
-          <p>The same question about the same filings gets the same answer. It quotes, and never writes its own.</p>
+          <h3>2. It looks that up</h3>
+          <p>It searches the filings saved on your computer, and downloads missing ones from the SEC.</p>
         </section>
         <section>
-          <h2>On your computer</h2>
-          <p>Saved filings answer in well under a second, and Trace sends your questions nowhere.</p>
+          <h3>3. It shows you the place</h3>
+          <p>You get the number, or the company's own words, with a link to the filing so you can check it.</p>
         </section>
       </div>
 
-      <h2>What to use it for</h2>
-      <ul>
-        <li>Results: revenue, income, earnings per share and other reported figures, with the year before.</li>
-        <li>Official news: leaders, directors, dividends, buybacks, new debt, guidance and shareholder votes.</li>
-        <li>Reading on: your agent can open the filing around any passage it finds.</li>
-      </ul>
-      <h2>What it won't do</h2>
-      <p>
-        It has no share prices, forecasts or advice, and it covers one company at a time. It can miss things, so
-        nothing found doesn't mean nothing happened. Acquisitions and lawsuits are weak spots: treat those results as places to start reading.
-      </p>
+      <div className="can">
+        <section>
+          <h2>What it can do</h2>
+          <ul>
+            <li>Find reported results: revenue, income, earnings per share and more, with the year before.</li>
+            <li>Find official news: new leaders, directors, dividends, buybacks, debt, guidance and shareholder votes.</li>
+            <li>Open the filing around any passage, so your agent can read on.</li>
+          </ul>
+        </section>
+        <section>
+          <h2>What it can't do</h2>
+          <ul>
+            <li>Explain, summarize or compare companies. That part is for you or your agent.</li>
+            <li>Give share prices, forecasts or advice.</li>
+            <li>Catch everything. Nothing found doesn't mean nothing happened, and it is weakest on acquisitions and lawsuits.</li>
+          </ul>
+        </section>
+      </div>
     </article>
   );
 }

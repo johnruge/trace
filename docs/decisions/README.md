@@ -22,7 +22,7 @@ rate limit, so restarting doesn't end it early. The cost: one odd refusal
 blocks new downloads for a while.
 
 ## 4. Postgres, with two limited roles
-`trace_owner` changes tables; `trace_app` runs the site. The app can add
+`trace_owner` changes tables; `trace_app` is what the server uses. The app can add
 evidence but cannot edit or delete it, so a bug can't rewrite a source. The
 cost: every new table needs its own GRANT.
 
@@ -58,8 +58,8 @@ accepted between the two are considered. Trading days come from the prices
 themselves, which saves keeping a holiday calendar. The closing time is a rule:
 4 pm, or 1 pm on [the three short days](https://www.nyse.com/markets/hours-calendars).
 The cost: an 8-K can arrive days after the news it reports, and is then matched
-to a later day than the one the news moved. **Reconsider** when news with its own
-times is added in phase 6, or if the exchanges change their hours.
+to a later day than the one the news moved. **Reconsider** if Trace
+ever uses news with its own times, or if the exchanges change their hours.
 
 ## 11. No AI inside Trace
 Trace finds passages and figures by rules, and never writes an answer itself. It

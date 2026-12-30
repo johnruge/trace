@@ -24,15 +24,25 @@
 .views button[aria-pressed="false"] { color: var(--muted); text-decoration: none; }
 .reply { max-height: 60vh; overflow: auto; margin: 0; padding: 1rem; background: #f6f6f6; font: inherit; font-size: 0.75rem; white-space: pre-wrap; }
 
-.steps { list-style: none; padding: 0; counter-reset: step; }
+.home .notes { margin-top: 1.25rem; }
+.notes h3 { margin: 0 0 0.25rem; font-size: 1rem; font-weight: 600; }
+.can { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 3rem; }
+
+.steps { list-style: none; padding: 0; margin: 0 0 2.5rem; counter-reset: step; }
 .steps > li { position: relative; padding: 0 0 1.25rem 2.5rem; counter-increment: step; }
 .steps > li::before { content: counter(step); position: absolute; left: 0; color: var(--muted); }
-.steps h3 { margin: 0 0 0.5rem; font-size: 1rem; font-weight: 600; }
+.steps h2 { margin: 0 0 0.5rem; }
+.steps p { margin: 0; color: var(--muted); }
+.steps .copy { margin-bottom: 0.5rem; }
+.ways { margin: 0 0 2.5rem; border-bottom: 1px solid var(--hair); }
+.ways > div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0 1.5rem; padding: 0.625rem 0; border-top: 1px solid var(--hair); }
+.ways dt { color: var(--muted); }
+.ways dd { margin: 0; }
 
 @media (pointer: coarse) {
   .picks a, .actions a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 @media (max-width: 40rem) {
   .chat { padding: 1rem; }
-  .chat dl > div { grid-template-columns: minmax(0, 1fr); }
+  .chat dl > div, .ways > div, .can { grid-template-columns: minmax(0, 1fr); }
 }
