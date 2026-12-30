@@ -1,7 +1,7 @@
 # What you can ask
 
 Name one company, say what you want to know, and add a time if you like. Trace
-reads the question with fixed rules, not AI, and shows how it was read.
+shows how it read the question.
 
 ## What Trace is good at
 

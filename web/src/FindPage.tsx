@@ -47,8 +47,7 @@ export function FindPage({ q }: { q: string }) {
       <div className="intro">
         <h1>See what a company has reported in its filings.</h1>
         <p>
-          A quick tool that helps you, or your agents, do and check financial research. It follows fixed rules, not AI:
-          the same question about the same filings always gets the same answer, with links to the source. No login needed.
+          Get the exact number or passage, with a link to check it. Made for you and your AI agents.
         </p>
       </div>
       {/* The action makes this work as an ordinary form too. */}

@@ -1,12 +1,6 @@
 # Trace: the plan
 
-Trace is a free, open source search tool for SEC filings. People run their own copy, for
-themselves and their AI agents. Rules read the question and point at the exact passage or
-figure. There is no AI inside it, and it never answers "yes" or "no": it shows where to
-look.
-
-**Paused on December 29, 2026.** Trace works, and nothing below is being worked on. Tick a
-task in the pull request that finishes it.
+What is built, and what could come next. Tick a task in the pull request that finishes it.
 
 ## Built
 

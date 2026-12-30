@@ -39,7 +39,7 @@ export function App() {
         {page.name === "missing" && <MissingPage />}
       </main>
       <footer>
-        <p>Source: U.S. SEC EDGAR. Not affiliated with the SEC. Not investment advice. Can miss filings; check the original.</p>
+        <p>Source: SEC filings. Not affiliated with the SEC. Not investment advice.</p>
       </footer>
     </>
   );
