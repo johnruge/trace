@@ -9,7 +9,7 @@ services:
       OWNER_DB_PASSWORD: test-only
       APP_DB_PASSWORD: test-only
     command: ["-c", "fsync=off", "-c", "max_connections=200"]
-    volumes: ["./deploy/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro"]
+    volumes: ["./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro"]
     tmpfs: ["/var/lib/postgresql"]
     ports: ["127.0.0.1:55432:5432"]
     healthcheck:

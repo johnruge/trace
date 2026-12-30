@@ -25,8 +25,9 @@
 	}
 }
 
-# On a public server SITE_ADDRESS is a domain name, and Caddy then handles HTTPS.
-{$SITE_ADDRESS::80} {
+# Only this computer's own names. Otherwise a website could point its name at this
+# computer and use Trace through the browser of someone who visits it.
+http://localhost, http://127.0.0.1, http://host.docker.internal {
 	encode zstd gzip
 
 	request_body {
@@ -59,6 +60,10 @@
 		try_files {path} /index.html
 		file_server
 	}
+}
+
+http:// {
+	respond "Open Trace at http://localhost." 421
 }
 
 # For the image's own health check. Reachable only from inside the container.

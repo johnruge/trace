@@ -19,8 +19,8 @@ import (
 
 // figures answers a question about numbers in one reply: each figure with the
 // year before, what the results announcement says, and what is missing.
-func (s *Service) figures(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
-	facts, err := s.facts(ctx, deadline, v, r, list, q)
+func (s *Service) figures(ctx, deadline context.Context, savedOnly bool, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
+	facts, err := s.facts(ctx, deadline, savedOnly, r, list, q)
 	if err != nil {
 		return err
 	}
@@ -46,7 +46,7 @@ func (s *Service) figures(ctx, deadline context.Context, v filings.Visitor, r *R
 	switch oneTime := !w.NewestYear && !w.Quarters && w.YearTo == 0 && (newest || w.Quarter != 0); {
 	case !announced:
 	case oneTime && q.Form == "" && slices.ContainsFunc(q.Figures, figures.Reads):
-		if news, err = s.newer(ctx, deadline, v, r, *q.Company, list, facts, q.Figures); err != nil {
+		if news, err = s.newer(ctx, deadline, savedOnly, r, *q.Company, list, facts, q.Figures); err != nil {
 			return err
 		}
 		if news != nil {
@@ -107,7 +107,7 @@ func (s *Service) figures(ctx, deadline context.Context, v filings.Visitor, r *R
 
 	// A second source for one quarter, and for what the report leaves out.
 	if quarter, ok := oneQuarter(facts, ends, w, s.Now()); ok && news == nil && len(unread) == 0 && q.Form == "" && (results || len(r.Missing) > 0) {
-		if news, err = s.announcementOf(ctx, deadline, v, r, *q.Company, list, facts, quarter, q.Figures); err != nil {
+		if news, err = s.announcementOf(ctx, deadline, savedOnly, r, *q.Company, list, facts, quarter, q.Figures); err != nil {
 			return err
 		}
 		if news != nil {
@@ -202,12 +202,12 @@ var everyone = map[string]bool{"revenue": true, "net_income": true, "eps": true,
 
 // facts are the company's figures, downloaded if they are missing or old. They are
 // nil if there are none.
-func (s *Service) facts(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question) (*figures.Facts, error) {
+func (s *Service) facts(ctx, deadline context.Context, savedOnly bool, r *Reply, list sec.List, q ask.Question) (*figures.Facts, error) {
 	facts, checked, err := s.Library.Figures(ctx, q.Company.CIK)
 	if err != nil || !filings.FiguresAreOld(list, checked) {
 		return facts, err
 	}
-	failed := s.Library.WantFigures(v, q.Company.CIK).Wait(deadline)
+	failed := s.Library.WantFigures(savedOnly, q.Company.CIK).Wait(deadline)
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
@@ -259,11 +259,11 @@ func newerResults(list sec.List, facts *figures.Facts) (sec.Filing, bool) {
 }
 
 // newer finds results that were announced after the newest report with figures.
-func (s *Service) newer(ctx, deadline context.Context, v filings.Visitor, r *Reply, co sec.Company, list sec.List, facts *figures.Facts, wanted []string) (*announcement, error) {
+func (s *Service) newer(ctx, deadline context.Context, savedOnly bool, r *Reply, co sec.Company, list sec.List, facts *figures.Facts, wanted []string) (*announcement, error) {
 	if _, ok := newerResults(list, facts); !ok {
 		return nil, nil
 	}
-	return s.openAnnouncement(ctx, deadline, v, r, co, list, facts.NewestFiled(), "", wanted, facts, facts.NextQuarter)
+	return s.openAnnouncement(ctx, deadline, savedOnly, r, co, list, facts.NewestFiled(), "", wanted, facts, facts.NextQuarter)
 }
 
 // lastResults is the last day a quarter's results can be announced. The next quarter's
@@ -271,8 +271,8 @@ func (s *Service) newer(ctx, deadline context.Context, v filings.Visitor, r *Rep
 func lastResults(quarterEnd string) string { return daysBefore(quarterEnd, -90) }
 
 // announcementOf finds the announcement of a quarter that is already reported.
-func (s *Service) announcementOf(ctx, deadline context.Context, v filings.Visitor, r *Reply, co sec.Company, list sec.List, facts *figures.Facts, quarter figures.Quarter, wanted []string) (*announcement, error) {
-	return s.openAnnouncement(ctx, deadline, v, r, co, list, quarter.End(), lastResults(quarter.End()), wanted, facts,
+func (s *Service) announcementOf(ctx, deadline context.Context, savedOnly bool, r *Reply, co sec.Company, list sec.List, facts *figures.Facts, quarter figures.Quarter, wanted []string) (*announcement, error) {
+	return s.openAnnouncement(ctx, deadline, savedOnly, r, co, list, quarter.End(), lastResults(quarter.End()), wanted, facts,
 		func(string, string) (figures.Quarter, bool) { return quarter, true })
 }
 
@@ -290,13 +290,13 @@ func resultsBetween(list sec.List, after, until string) (fit []sec.Filing) {
 // another, until one has the figures of the quarter. It never goes back to an
 // earlier quarter than the first that it recognized. If it can't read any figure,
 // it returns the announcement without them, or nil if there is none.
-func (s *Service) openAnnouncement(ctx, deadline context.Context, v filings.Visitor, r *Reply, co sec.Company, list sec.List, after, until string, wanted []string, facts *figures.Facts, quarter func(text, filed string) (figures.Quarter, bool)) (a *announcement, err error) {
+func (s *Service) openAnnouncement(ctx, deadline context.Context, savedOnly bool, r *Reply, co sec.Company, list sec.List, after, until string, wanted []string, facts *figures.Facts, quarter func(text, filed string) (figures.Quarter, bool)) (a *announcement, err error) {
 	fit := resultsBetween(list, after, until)
 	if len(fit) == 0 {
 		return nil, nil
 	}
 	before := r.Searched
-	saved, err := s.gather(ctx, deadline, v, r, co, fit)
+	saved, err := s.gather(ctx, deadline, savedOnly, r, co, fit)
 	if err != nil {
 		return nil, err
 	}

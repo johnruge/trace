@@ -142,8 +142,8 @@ func (l *Library) missing(ctx context.Context, filings []sec.Filing) ([]sec.Fili
 }
 
 // download gets one filing and saves all of it in one transaction, or nothing.
-func (l *Library) download(ctx context.Context, co sec.Company, f sec.Filing, forVisitor bool) error {
-	if err := l.roomLeft(ctx, forVisitor); err != nil {
+func (l *Library) download(ctx context.Context, co sec.Company, f sec.Filing) error {
+	if err := l.roomLeft(ctx); err != nil {
 		return err
 	}
 	docs, accepted, err := l.SEC.Documents(ctx, f)
@@ -234,7 +234,7 @@ func (l *Library) Original(ctx context.Context, id int64) (i Info, text string, 
 }
 
 // document reads what a document is, and these columns of it. They are never made
-// from anything a visitor sent.
+// from anything in a request.
 func (l *Library) document(ctx context.Context, id int64, columns string, args []any, into ...any) (i Info, err error) {
 	var date time.Time
 	var sum []byte

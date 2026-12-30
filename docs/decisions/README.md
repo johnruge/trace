@@ -76,17 +76,16 @@ cost: nicknames that the list doesn't have, such as "Big Blue", aren't understoo
 
 ## 13. Searching needs no account
 The filings are public, and a login would keep out the people and agents this is
-for. The costs are abuse and load, so everything public is on one short list in
-`internal/core/httpapi`, and each has a limit: on requests for each visitor, and on
-downloads for each visitor and for the whole site. Another website can't make its
-visitors use up these downloads: such requests are answered from saved filings only.
+for. Every address is on one short list in `internal/core/httpapi`, and each has a limit.
+Another website can't use up your downloads through your browser: such requests are
+answered from saved filings only.
 
 ## 14. An account is one private key
 Undone by decision 22.
 
 ## 15. The largest companies are ready ahead of time
 Downloading is the slow part, so the newest filings of the largest companies are
-saved before anyone asks, and checked for new ones every hour. Visitors' downloads
+saved before anyone asks, and checked for new ones every hour. Downloads for a question
 always go first. The cost: disk space, and an answer can miss a filing from the last
 hour. Every answer says when the SEC's list was last checked.
 
@@ -141,18 +140,21 @@ companies' "Q1" can compare different months, unless you say "calendar".
 ## 22. No accounts
 An account gave 4 times the limits and kept someone's questions for 30 days. Searching
 never needed one, and the page already keeps the last 8 questions in the browser. So
-accounts mostly added keys and questions to protect. Now everyone gets the same limits,
-counted by internet address, and the server stores nothing about who asks. The cost:
-people or agents that share an address share its limits, nobody can get higher ones,
-and recent questions don't follow you to another device. **Reconsider** if agents on
-one cloud service keep running into each other's limit: then a key that only raises
-limits would be enough.
+accounts mostly added keys and questions to protect. Now the server
+stores nothing about who asks. The cost: recent questions don't follow you to another
+device. Since decision 23 only one person uses each copy, so there is nobody to tell
+apart.
 
 ## 23. Everyone runs their own copy
 The plan was one public site. But the SEC gives each user one allowance, so all visitors
 would share it, and a server costs money before anyone has shown they want one. Agents
 also get faster answers from a copy on the same computer. So Trace is something to
 download, and the public site is a static demo: real answers saved from a running copy,
-shown by the same code as the app. It can't answer new questions, and it says so. The
-cost: trying your own question needs Docker, and agents on websites can't connect.
-**Reconsider** if people ask for a hosted copy; the deploy scripts still work.
+shown by the same code as the app. It can't answer new questions, and it says so.
+
+What only a public server needed is gone: the deploy and backup scripts, HTTPS settings,
+and separate allowances for each visitor. Those held back the one person using a copy,
+who got a tenth of its downloads. What came instead is a check that only the owner's
+computer can reach it. The cost: trying your own question needs Docker, and agents on
+websites can't connect. **Reconsider** if people ask for a hosted copy. The scripts are in
+the history, up to commit c8ef37b.

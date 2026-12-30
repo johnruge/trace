@@ -79,7 +79,7 @@ func FromEnv() (Config, error) {
 	if c.SECContact != "" && (!strings.Contains(c.SECContact, "@") || strings.ContainsAny(c.SECContact, "\r\n")) {
 		problems = append(problems, errors.New("SEC_CONTACT must include an email address; the SEC requires it"))
 	}
-	if raw := need("PUBLIC_ORIGIN"); raw != "" {
+	if raw := need("ORIGIN"); raw != "" {
 		u, err := parseOrigin(raw)
 		if err != nil {
 			problems = append(problems, err)
@@ -92,11 +92,10 @@ func FromEnv() (Config, error) {
 func parseOrigin(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || strings.Trim(u.Path, "/") != "" {
-		return nil, errors.New("PUBLIC_ORIGIN must look like https://trace.example")
+		return nil, errors.New("ORIGIN must look like http://localhost:8080")
 	}
-	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"
-	if u.Scheme != "https" && !(u.Scheme == "http" && local) {
-		return nil, errors.New("PUBLIC_ORIGIN must use https, except on localhost")
+	if u.Scheme != "http" || u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1" {
+		return nil, errors.New("ORIGIN must be on localhost: Trace is for the computer it runs on")
 	}
 	return u, nil
 }
@@ -107,7 +106,7 @@ type Demo struct {
 	Now func() time.Time
 }
 
-// Run serves until ctx is cancelled, then stops cleanly. demo is nil on a real site.
+// Run serves until ctx is cancelled, then stops cleanly. demo is nil with real filings.
 func Run(ctx context.Context, cfg Config, log *slog.Logger, demo *Demo) error {
 	db, err := store.Open(ctx, cfg.DatabaseURL)
 	if err != nil {

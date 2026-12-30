@@ -20,7 +20,6 @@ import (
 
 var (
 	demo   = sec.Company{CIK: 1, Ticker: "DEMO", Name: "Demo Motors, Inc."}
-	anyone = Visitor{Key: "someone"}
 	plenty = Limits{Requests: 1000, Bytes: 1 << 30, DatabaseBytes: 1 << 40}
 )
 
@@ -42,7 +41,7 @@ func count(t *testing.T, l *Library, table string) (n int) {
 // listed downloads the invented company's list and returns it.
 func listed(t *testing.T, l *Library) sec.List {
 	t.Helper()
-	if err := l.WantList(anyone, 1).Wait(t.Context()); err != nil {
+	if err := l.WantList(false, 1).Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	list, checked, err := l.List(t.Context(), 1)
@@ -60,12 +59,12 @@ func TestManyAskingForOneFilingDownloadItOnce(t *testing.T) {
 	before := len(fake.Requests())
 
 	impatient, leave := context.WithCancel(t.Context())
-	first := l.WantFiling(anyone, demo, f)
+	first := l.WantFiling(false, demo, f)
 	leave() // the first to ask closes the page; the rest still get it
 	first.Wait(impatient)
 	jobs := map[*Job]bool{first: true}
 	for range 50 {
-		jobs[l.WantFiling(anyone, demo, f)] = true
+		jobs[l.WantFiling(false, demo, f)] = true
 	}
 	for j := range jobs {
 		if err := j.Wait(t.Context()); err != nil {
@@ -98,7 +97,7 @@ func TestAFilingIsSavedWholeOrNotAtAll(t *testing.T) {
 		return 0
 	}}, plenty)
 	f := listed(t, l).Filings[0]
-	if err := l.WantFiling(anyone, demo, f).Wait(t.Context()); !errors.Is(err, fetch.ErrNotFound) {
+	if err := l.WantFiling(false, demo, f).Wait(t.Context()); !errors.Is(err, fetch.ErrNotFound) {
 		t.Fatalf("got %v", err)
 	}
 	if count(t, l, "filings") != 0 || count(t, l, "documents") != 0 {
@@ -106,7 +105,7 @@ func TestAFilingIsSavedWholeOrNotAtAll(t *testing.T) {
 	}
 	// It isn't tried again straight away.
 	before := count(t, l, "requests")
-	if err := l.WantFiling(anyone, demo, f).Wait(t.Context()); !errors.Is(err, fetch.ErrNotFound) || count(t, l, "requests") != before {
+	if err := l.WantFiling(false, demo, f).Wait(t.Context()); !errors.Is(err, fetch.ErrNotFound) || count(t, l, "requests") != before {
 		t.Errorf("tried again: %v", err)
 	}
 }
@@ -114,20 +113,20 @@ func TestAFilingIsSavedWholeOrNotAtAll(t *testing.T) {
 func TestLimitsOnDownloads(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
-		limits  Limits
-		visitor Visitor
-		want    error
+		limits    Limits
+		savedOnly bool
+		want      error
 	}{
-		"the site's requests": {Limits{Requests: 1, Bytes: 1 << 30, DatabaseBytes: 1 << 40}, Visitor{Key: "new"}, fetch.ErrBudget},
-		"the site's bytes":    {Limits{Requests: 1000, Bytes: 1, DatabaseBytes: 1 << 40}, Visitor{Key: "new"}, fetch.ErrBudget},
-		"a full disk":         {Limits{Requests: 1000, Bytes: 1 << 30, DatabaseBytes: 1}, anyone, ErrFull},
-		"another website":     {plenty, Visitor{Key: "x", SavedOnly: true}, ErrOff},
+		"the day's requests": {Limits{Requests: 1, Bytes: 1 << 30, DatabaseBytes: 1 << 40}, false, fetch.ErrBudget},
+		"the day's bytes":    {Limits{Requests: 1000, Bytes: 1, DatabaseBytes: 1 << 40}, false, fetch.ErrBudget},
+		"a full disk":        {Limits{Requests: 1000, Bytes: 1 << 30, DatabaseBytes: 1}, false, ErrFull},
+		"another website":    {plenty, true, ErrOff},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			l := library(t, &sectest.SEC{}, tc.limits)
 			f := listed(t, l).Filings[0]
-			if err := l.WantFiling(tc.visitor, demo, f).Wait(t.Context()); !errors.Is(err, tc.want) || Reason(err) == "The download didn't work." {
+			if err := l.WantFiling(tc.savedOnly, demo, f).Wait(t.Context()); !errors.Is(err, tc.want) || Reason(err) == "The download didn't work." {
 				t.Errorf("got %v", err)
 			}
 			if n := count(t, l, "filings"); n != 0 {
@@ -137,56 +136,34 @@ func TestLimitsOnDownloads(t *testing.T) {
 	}
 }
 
-func TestOneVisitorCantUseEveryonesDownloads(t *testing.T) {
-	t.Parallel()
-	l := library(t, &sectest.SEC{}, plenty)
-	do := func(context.Context) error { return nil }
-	for i := range perHour {
-		if err := l.want(anyone, string(rune('a'+i)), do).Wait(t.Context()); err != nil {
-			t.Fatalf("download %d: %v", i+1, err)
-		}
-	}
-	if err := l.want(anyone, "more", do).Wait(t.Context()); !errors.Is(err, ErrVisitor) {
-		t.Errorf("got %v", err)
-	}
-	if err := l.want(Visitor{Key: "someone else"}, "more", do).Wait(t.Context()); err != nil {
-		t.Errorf("someone else: %v", err)
-	}
-}
-
-func TestOneVisitorsShare(t *testing.T) {
+func TestOneOwnerMayUseTheWholeDay(t *testing.T) {
 	t.Parallel()
 	limits := plenty
-	limits.Requests = 100 // so one visitor may cause 10
+	limits.Requests = 100
 	l := library(t, &sectest.SEC{}, limits)
 	var err error
-	for n := 0; err == nil && n < 60; n++ {
-		err = l.want(Visitor{Key: "greedy"}, fmt.Sprint(n), func(ctx context.Context) error {
+	for n := 0; err == nil && n < 200; n++ {
+		err = l.want(false, fmt.Sprint(n), func(ctx context.Context) error {
 			_, err := l.SEC.List(ctx, 1)
 			return err
 		}).Wait(t.Context())
 	}
-	if !errors.Is(err, ErrVisitor) {
-		t.Errorf("greedy: %v", err)
+	if n := count(t, l, "requests"); !errors.Is(err, fetch.ErrBudget) || n != 100 {
+		t.Errorf("stopped after %d requests: %v", n, err)
 	}
-	if n := count(t, l, "requests"); n != 10 {
-		t.Errorf("used %d of the site's requests", n)
-	}
-	nothing := func(context.Context) error { return nil }
+}
 
-	// Nobody can fill the line alone.
+func TestTheLineHasAnEnd(t *testing.T) {
+	t.Parallel()
+	l := library(t, &sectest.SEC{}, plenty)
 	hold := make(chan struct{})
+	defer close(hold)
 	var last *Job
-	for n := range linePlace + 1 {
-		last = l.want(Visitor{Key: "many"}, fmt.Sprint("held", n), func(context.Context) error { <-hold; return nil })
+	for n := range mayWait + 1 {
+		last = l.want(false, fmt.Sprint("held", n), func(context.Context) error { <-hold; return nil })
 	}
 	if err := last.Wait(t.Context()); !errors.Is(err, ErrBusy) {
 		t.Errorf("one more than allowed: %v", err)
-	}
-	other := l.want(Visitor{Key: "other"}, "other", nothing)
-	close(hold)
-	if err := other.Wait(t.Context()); err != nil {
-		t.Errorf("someone else: %v", err)
 	}
 }
 
@@ -194,17 +171,12 @@ func TestOneVisitorsShare(t *testing.T) {
 func TestAFinishedDownloadHasLeftTheLine(t *testing.T) {
 	t.Parallel()
 	l := library(t, &sectest.SEC{}, plenty)
-	w := &l.work
 	for n := range 100 {
-		v := Visitor{Key: fmt.Sprint("visitor ", n)}
-		if err := l.want(v, "quick", func(context.Context) error { return nil }).Wait(t.Context()); err != nil {
+		if err := l.want(false, "quick", func(context.Context) error { return nil }).Wait(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		w.mu.Lock()
-		mine, all := l.useOf(v.Key).waiting, w.visitors.Load()
-		w.mu.Unlock()
-		if mine != 0 || all != 0 {
-			t.Fatalf("download %d is done, but %d of the visitor's and %d of everyone's are in line", n, mine, all)
+		if left := l.work.asked.Load(); left != 0 {
+			t.Fatalf("download %d is done, but %d are in line", n, left)
 		}
 	}
 }
@@ -221,7 +193,7 @@ func TestAFilingThatIsTooLargeIsNotTriedAgain(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if err := l.want(anyone, "huge", greedy).Wait(t.Context()); !TooLarge(err) {
+		if err := l.want(false, "huge", greedy).Wait(t.Context()); !TooLarge(err) {
 			t.Fatalf("got %v", err)
 		}
 	}
@@ -230,12 +202,12 @@ func TestAFilingThatIsTooLargeIsNotTriedAgain(t *testing.T) {
 	}
 }
 
-func TestARefusalCostsVisitorsNothing(t *testing.T) {
+func TestARefusalIsNotRepeated(t *testing.T) {
 	t.Parallel()
 	fake := &sectest.SEC{Before: func(*http.Request) int { return 403 }}
 	l := library(t, fake, plenty)
-	for range perHour + 5 {
-		if err := l.WantList(anyone, 1).Wait(t.Context()); !errors.Is(err, fetch.ErrRefused) {
+	for range 20 {
+		if err := l.WantList(false, 1).Wait(t.Context()); !errors.Is(err, fetch.ErrRefused) {
 			t.Fatalf("got %v", err)
 		}
 	}
@@ -261,7 +233,7 @@ func TestAnOldCompanyListIsReplacedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for l.work.visitors.Load() > 0 {
+	for l.work.asked.Load() > 0 {
 		time.Sleep(time.Millisecond)
 	}
 	l.names.looked = time.Time{} // a minute later
@@ -307,7 +279,7 @@ func TestRetriesCountTowardsTheAllowance(t *testing.T) {
 	t.Parallel()
 	fake := &sectest.SEC{Before: func(*http.Request) int { return 500 }}
 	l := library(t, fake, plenty)
-	if err := l.WantList(anyone, 1).Wait(t.Context()); err == nil {
+	if err := l.WantList(false, 1).Wait(t.Context()); err == nil {
 		t.Fatal("no error")
 	}
 	if sent, counted := len(fake.Requests()), count(t, l, "requests"); sent < 2 || sent != counted {
@@ -318,7 +290,7 @@ func TestRetriesCountTowardsTheAllowance(t *testing.T) {
 func TestAPanicFailsOnlyItsJob(t *testing.T) {
 	t.Parallel()
 	l := library(t, &sectest.SEC{}, plenty)
-	if err := l.want(anyone, "bad", func(context.Context) error { panic("strange file") }).Wait(t.Context()); err == nil {
+	if err := l.want(false, "bad", func(context.Context) error { panic("strange file") }).Wait(t.Context()); err == nil {
 		t.Error("no error")
 	}
 	listed(t, l)
@@ -343,7 +315,7 @@ func TestKeepReady(t *testing.T) {
 		t.Errorf("figures: %v, %v", facts, err)
 	}
 	if n := count(t, l, "requests"); n > 1 { // only the company list
-		t.Errorf("used %d of the visitors' requests", n)
+		t.Errorf("counted %d requests towards the day", n)
 	}
 	before := len(fake.Requests())
 	if err := l.round(t.Context(), 1); err != nil || len(fake.Requests()) != before {

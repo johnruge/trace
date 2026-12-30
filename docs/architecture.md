@@ -2,8 +2,8 @@
 
 ```mermaid
 flowchart TD
-  P[A person: the web page] --> C[Caddy: the only public door]
-  A[An AI agent: web API or MCP] --> C
+  P[You: the web page] --> C[Caddy: the only way in]
+  A[Your AI agent: MCP or web API] --> C
   C --> S[Go server]
   S --> R[Reads the question by rules]
   R --> L[Library: saved filings, lists and figures]
@@ -23,7 +23,7 @@ flowchart TD
    already says each one's form, date and 8-K sections. Leadership changes are in
    section 5.02, so nothing else needs to be opened.
 3. **Get what is missing** (`filings`). Most are already saved. Otherwise they are
-   downloaded, and everyone asking for the same one waits for the same download. If it
+   downloaded, and every question about the same one waits for the same download. If it
    takes too long, the reply says "fetching" and the page asks again.
 4. **Find the passage** (`passages`). It finds the section inside the text, cuts it into
    paragraphs, and ranks them by the words that matter for the topic.
@@ -56,7 +56,7 @@ which it already knows, and refuses when anything is unclear
 | `internal/stockpack/filings` | The library: what is saved, downloads and their limits |
 | `internal/stockpack/sec` | Talks to the SEC, finds companies by name, cleans filings |
 | `internal/stockpack/moves` | Which filings came out in time to explain a day's price move. Not used until there are prices. [How well it does](move-report.md) on invented examples. |
-| `internal/core/httpapi` | Who is asking, the public list, limits. Knows nothing about stocks. |
+| `internal/core/httpapi` | The list of addresses, and limits. Knows nothing about stocks. |
 | `internal/core/mcp` | The standard way for AI apps to call a tool |
 | `internal/core/fetch` | Safe downloads: allowed sites only, one shared speed limit |
 | `internal/core/quote` | Finds a quote in a text. Not used right now. |
@@ -65,50 +65,43 @@ which it already knows, and refuses when anything is unclear
 | `web` | The page |
 | `web/demo` | The public demo site: the same results view with saved answers, and no server |
 
+## Only this computer
+
+Trace is for one person and their agents, on the computer it runs on.
+
+- Caddy's port is open to that computer only. The Go server and the database have none.
+- Caddy answers only to `localhost` and its other local names. Otherwise a website could
+  point its own name at your computer and use Trace through your browser.
+- A page on another website can't make Trace download anything: such requests are
+  answered from saved filings.
+- `make test-start` checks the first two on every pull request, by following the README.
+
 ## Limits
 
-| What | One visitor | Whole site |
-|---|---|---|
-| Searches | 30 a minute | 4 large texts at once |
-| Reading documents | 60 a minute | |
-| New downloads | 150 an hour | 2 at once; 5,000 SEC requests and 2 GB a day |
+They stop an agent that is stuck in a loop from bothering the SEC or filling the disk.
 
-A visitor is one internet address. Each can use at most a tenth of the site's day.
-The site's daily limits are settings (`.env.example`) and are kept in the database,
-so a restart doesn't reset them. Keeping companies ready doesn't count towards them.
-All downloads together stay under 5 requests a second, as the SEC asks.
+| What | Limit |
+|---|---|
+| Searches | 120 a minute, with 4 large texts at once |
+| Reading documents | 120 a minute |
+| New downloads | 2 at once; 5,000 SEC requests and 2 GB a day |
+| Requests to the SEC | under 5 a second; the SEC allows 10 |
 
-## Backups
+The daily limits are settings (`.env.example`) and are kept in the database, so a restart
+doesn't reset them. Keeping companies ready doesn't count towards them.
 
-`scripts/backup.sh` saves everything except logins to one file, then reads it
-back to check it. `scripts/restore.sh` loads a file into a new database beside
-the current one and swaps their names only if all of it loaded. If the tables
-then can't be updated, it swaps back. CI restores a backup on every pull
-request. Running it on a schedule and copying files to another machine are
-planned.
+## The demo site
 
-## From change to live site
+[trace-filings.vercel.app](https://trace-filings.vercel.app) is built from `web/demo`:
+static files, with answers saved from a real copy by `web/demo/save.mjs`. It has no server
+and can't answer anything else. Vercel rebuilds it whenever `main` changes, and its
+security headers are in `web/vercel.json`.
 
-CI runs today's checks. `scripts/deploy.sh` does the last two steps on the machine
-that hosts Trace. Building the images on GitHub is planned.
+## Updating a copy
 
-```mermaid
-flowchart LR
-  PR[Pull request] --> CI[CI checks] --> M[John merges] --> I[Images built] --> D[John presses deploy] --> H{Healthy?}
-  H -->|no| R[Previous version returns]
-```
-
-The script is given a server image and a Caddy image. It then:
-
-1. Backs up the database.
-2. Updates the tables while the old version keeps serving. If that fails, the
-   old version is never touched.
-3. Starts the new version and waits for both health checks. Caddy's passes only
-   if it has the page and can reach the server.
-4. Brings the old version back if either check fails or the script is stopped.
-
-Going back never undoes a table change. That is safe only because every
-migration must also work with the version before it.
+`git pull` and a rebuild. The `migrate` step updates the tables before the server starts.
+Every migration must also work with the version before it, so that going back to an older
+commit works.
 
 ## What comes next
 

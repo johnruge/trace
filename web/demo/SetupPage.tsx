@@ -73,8 +73,8 @@ export function SetupPage() {
       <details className="fold">
         <summary>Limits</summary>
         <p>
-          Your copy allows 30 searches a minute and 150 new downloads an hour, and stays under 5 requests a second to
-          the SEC. A company that isn't saved yet can take a minute the first time.
+          Your copy answers up to 120 searches a minute. It stays under 5 requests a second to the SEC, and stops at
+          5,000 requests or 2 GB a day, which you can change in <code>.env</code>. A company that isn't saved yet can take a minute the first time.
         </p>
       </details>
       <details className="fold">

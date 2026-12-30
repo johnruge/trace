@@ -23,7 +23,6 @@ import (
 
 var (
 	plenty = filings.Limits{Requests: 1000, Bytes: 1 << 30, DatabaseBytes: 1 << 40}
-	anyone = filings.Visitor{Key: "someone"}
 )
 
 func service(t *testing.T, fake *sectest.SEC) *Service {
@@ -35,7 +34,7 @@ func service(t *testing.T, fake *sectest.SEC) *Service {
 
 func search(t *testing.T, s *Service, q string) Reply {
 	t.Helper()
-	r, err := s.Find(t.Context(), anyone, Asked{Q: q}, 10*time.Second)
+	r, err := s.Find(t.Context(), false, Asked{Q: q}, 10*time.Second)
 	if err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
@@ -98,7 +97,7 @@ func TestFigures(t *testing.T) {
 		t.Errorf("fourth quarter: %+v, %s", r.Results, r.Note)
 	}
 	// Agents often fill in dates themselves.
-	r, err := s.Find(t.Context(), anyone, Asked{Q: "Demo Motors quarterly revenue", Form: "10-Q", From: "2025-07-01", To: "2026-12-27"}, 10*time.Second)
+	r, err := s.Find(t.Context(), false, Asked{Q: "Demo Motors quarterly revenue", Form: "10-Q", From: "2025-07-01", To: "2026-12-27"}, 10*time.Second)
 	if err != nil || len(r.Results) < 5 || r.Results[0].Figure.Period.End != "2026-09-30" || r.Results[1].Figure.Period.End != "2026-06-30" {
 		t.Errorf("by quarter: %+v, %s, %v", r.Results, r.Note, err)
 	}
@@ -116,7 +115,7 @@ func TestFigures(t *testing.T) {
 func TestFiguresAreNotNews(t *testing.T) {
 	t.Parallel()
 	s := service(t, &sectest.SEC{})
-	r, err := s.Find(t.Context(), anyone, Asked{Q: "Demo Motors revenue", Form: "8-K"}, 10*time.Second)
+	r, err := s.Find(t.Context(), false, Asked{Q: "Demo Motors revenue", Form: "8-K"}, 10*time.Second)
 	if err != nil || !strings.Contains(r.Note, "10-Qs and 10-Ks only") {
 		t.Errorf("no warning: %q, %v", r.Note, err)
 	}
@@ -139,14 +138,6 @@ func TestSlowReadersDontStopSearches(t *testing.T) {
 	}
 	if r := search(t, s, "Demo Motors lawsuit"); r.Status != Complete {
 		t.Errorf("got %s, %s", r.Status, r.Note)
-	}
-	for i := range pagesEach + 1 {
-		if ok := s.sending.start("someone"); ok != (i < pagesEach) {
-			t.Errorf("page %d: %v", i+1, ok)
-		}
-	}
-	if !s.sending.start("someone else") {
-		t.Error("one visitor stopped another")
 	}
 }
 
@@ -174,7 +165,7 @@ func TestASlowDownloadCarriesOn(t *testing.T) {
 		return 0
 	}})
 	in := Asked{Q: "Demo Motors leadership"}
-	r, err := s.Find(t.Context(), anyone, in, 200*time.Millisecond)
+	r, err := s.Find(t.Context(), false, in, 200*time.Millisecond)
 	if err != nil || r.Status != Fetching || r.RetryAfter == 0 {
 		t.Fatalf("got %s, %v", r.Status, err)
 	}
@@ -196,7 +187,7 @@ func TestAnotherWebsiteCantCauseDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := len(fake.Requests())
-	r, err := s.Find(t.Context(), filings.Visitor{Key: "x", SavedOnly: true}, Asked{Q: "DEMO risks"}, time.Second)
+	r, err := s.Find(t.Context(), true, Asked{Q: "DEMO risks"}, time.Second)
 	if err != nil || r.Status != Unavailable || len(fake.Requests()) != before {
 		t.Errorf("%s, %d requests, %v", r.Status, len(fake.Requests())-before, err)
 	}
@@ -290,7 +281,7 @@ func TestOverHTTP(t *testing.T) {
 		}
 	}
 	limited := false
-	for range 40 {
+	for range 200 {
 		limited = limited || get("/api/find?q=x").Code == http.StatusTooManyRequests
 	}
 	if !limited {
@@ -312,7 +303,7 @@ func TestOldResultsAreNotFinal(t *testing.T) {
 	defer close(open)
 	s.Now = func() time.Time { return time.Now().Add(3 * time.Hour) }
 	for _, q := range questions {
-		r, err := s.Find(t.Context(), anyone, Asked{Q: q}, 200*time.Millisecond)
+		r, err := s.Find(t.Context(), false, Asked{Q: q}, 200*time.Millisecond)
 		if err != nil || r.Status != Fetching || r.RetryAfter == 0 || len(r.Results) == 0 {
 			t.Errorf("%s: %s, %d results, %v", q, r.Status, len(r.Results), err)
 		}
@@ -331,7 +322,7 @@ func TestAFiscalYearWaitsForItsDates(t *testing.T) {
 	}})
 	questions := []string{"DEMO risks fiscal 2025", "DEMO 10-K 2025"} // the second only lists reports
 	for _, q := range questions {
-		r, err := s.Find(t.Context(), anyone, Asked{Q: q}, 300*time.Millisecond)
+		r, err := s.Find(t.Context(), false, Asked{Q: q}, 300*time.Millisecond)
 		if err != nil || r.Status != Fetching || len(r.Results) != 0 || strings.Contains(r.Note, "ordinary dates") {
 			t.Errorf("%s, while waiting: %s, %d results, %q, %v", q, r.Status, len(r.Results), r.Note, err)
 		}
@@ -351,16 +342,16 @@ func TestAFullLineIsNotAFinalAnswer(t *testing.T) {
 	if _, err := s.Library.Companies(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Library.WantList(anyone, 1).Wait(t.Context()); err != nil {
+	if err := s.Library.WantList(false, 1).Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	open := make(chan struct{})
 	defer close(open)
 	fake.Before = func(*http.Request) int { <-open; return 0 }
-	for i := range 12 {
-		s.Library.WantFiling(anyone, sec.Company{CIK: 9, Name: "Other"}, sec.Filing{CIK: 9, Accession: fmt.Sprintf("0000000009-26-%06d", i), FilingDate: "2026-01-01"})
+	for i := range 40 { // as many as may wait
+		s.Library.WantFiling(false, sec.Company{CIK: 9, Name: "Other"}, sec.Filing{CIK: 9, Accession: fmt.Sprintf("0000000009-26-%06d", i), FilingDate: "2026-01-01"})
 	}
-	r, err := s.Find(t.Context(), anyone, Asked{Q: "Demo Motors leadership"}, 200*time.Millisecond)
+	r, err := s.Find(t.Context(), false, Asked{Q: "Demo Motors leadership"}, 200*time.Millisecond)
 	if err != nil || r.Status != Fetching || r.RetryAfter != retryBusy || len(r.Searched.Failed) != 0 {
 		t.Errorf("%s, retry after %d, %v", r.Status, r.RetryAfter, err)
 	}
@@ -379,7 +370,7 @@ func TestAFirstStartDoesntHoldUpSearches(t *testing.T) {
 	}
 	got := make(chan answer, 1)
 	go func() {
-		r, err := s.Find(t.Context(), anyone, Asked{Q: "DEMO risks"}, 200*time.Millisecond)
+		r, err := s.Find(t.Context(), false, Asked{Q: "DEMO risks"}, 200*time.Millisecond)
 		got <- answer{r, err}
 	}()
 	select {
