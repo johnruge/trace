@@ -63,6 +63,7 @@ which it already knows, and refuses when anything is unclear
 | `internal/app`, `cmd/server` | Settings, startup and clean shutdown |
 | `cmd/score` | Asks a running copy questions with known answers, and counts |
 | `web` | The page |
+| `web/demo` | The public demo site: the same results view with saved answers, and no server |
 
 ## Limits
 

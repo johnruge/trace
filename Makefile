@@ -46,7 +46,7 @@ secrets:
 		|| { echo "$$out"; exit 1; }; echo "$$out"; \
 	if echo "$$out" | grep -qE ' ERR | 0 commits scanned'; then echo "the secret scan did not run properly"; exit 1; fi
 web:
-	cd web && npm run build
+	cd web && npm run build && npm run build-demo
 images:
 	docker build --quiet --target server .
 	docker build --quiet -f web/Dockerfile .

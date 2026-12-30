@@ -27,3 +27,4 @@ OWNER_DB_PASSWORD=$(secret)
 APP_DB_PASSWORD=$(secret)
 EOF
 echo "Saved .env. Next, run: docker compose up --build"
+echo "Then open: http://localhost:8080"

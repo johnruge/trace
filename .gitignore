@@ -3,6 +3,8 @@
 !.env.example
 node_modules/
 web/dist/
+web/demo-dist/
+.vercel/
 /bin/
 *.log
 .DS_Store

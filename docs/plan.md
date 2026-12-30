@@ -1,7 +1,7 @@
 # Trace: the plan
 
-Trace is a free, public search tool for SEC filings, for people and for their AI
-agents. Rules read the question and point at the exact passage or figure. There is
+Trace is a free, open source search tool for SEC filings. People run their own copy,
+for themselves and their AI agents. Rules read the question and point at the exact passage or figure. There is
 no AI inside it, and it never answers "yes" or "no": it shows where to look.
 
 Tick a task in the pull request that finishes it.
@@ -19,15 +19,22 @@ Tick a task in the pull request that finishes it.
 - [x] For agents: a web API with a description, `/llms.txt`, and an MCP address
 - [x] A plain white page, and a viewer that shows the filing itself with the passage marked
 
-## Before it goes public
+- [x] A demo site with saved answers and set-up steps, and forms for reporting problems
+
+## Before telling people about it
+
+- [ ] Put the demo site on Vercel, and link to it from the README (**John**)
 
 - [ ] Compare about 20 real filings with what Trace finds in them, by eye
 - [ ] Compare figures for five real companies with their filings
+- [ ] Connect Claude Code and one other local agent by hand
+
+## Only if there is a shared public copy
+
 - [ ] Choose a server and a domain (**John**)
 - [ ] Choose where copies of the backups go (**John**), then run the backup every day
 - [ ] `SEC_CONTACT` is a mailbox someone reads (**John**)
 - [ ] On the live server, check that two visitors get separate limits, on IPv4 and IPv6
-- [ ] Connect Claude, ChatGPT and one browser agent by hand
 
 ## Later, if people want it
 
@@ -45,6 +52,6 @@ Tick a task in the pull request that finishes it.
 
 | Decision | Why it matters |
 |---|---|
-| Server and domain | It costs money. The size decides how many companies can be kept ready |
+| Server and domain | Only for a shared copy. It costs money. The size decides how many companies can be kept ready |
 | Backup location | A backup on the same machine is lost with it |
 | Price source | Only if "why did it move" should work from prices |

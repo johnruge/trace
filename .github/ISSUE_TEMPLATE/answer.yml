@@ -1,0 +1,23 @@
+name: Wrong or missing answer
+description: Trace found the wrong thing, or didn't find something that is in a filing.
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Please leave out your email address and your `.env` file.
+  - type: input
+    id: question
+    attributes:
+      label: The question you asked
+      placeholder: ford new debt this year
+    validations: { required: true }
+  - type: textarea
+    id: got
+    attributes:
+      label: What Trace answered
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: A link to the filing on sec.gov helps most.
+    validations: { required: true }

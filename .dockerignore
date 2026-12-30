@@ -3,6 +3,9 @@
 .env.*
 **/node_modules
 web/dist
+web/demo
+web/demo-dist
+web/vite.demo.config.ts
 bin
 backups
 docs

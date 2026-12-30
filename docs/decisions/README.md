@@ -147,3 +147,12 @@ people or agents that share an address share its limits, nobody can get higher o
 and recent questions don't follow you to another device. **Reconsider** if agents on
 one cloud service keep running into each other's limit: then a key that only raises
 limits would be enough.
+
+## 23. Everyone runs their own copy
+The plan was one public site. But the SEC gives each user one allowance, so all visitors
+would share it, and a server costs money before anyone has shown they want one. Agents
+also get faster answers from a copy on the same computer. So Trace is something to
+download, and the public site is a static demo: real answers saved from a running copy,
+shown by the same code as the app. It can't answer new questions, and it says so. The
+cost: trying your own question needs Docker, and agents on websites can't connect.
+**Reconsider** if people ask for a hosted copy; the deploy scripts still work.
