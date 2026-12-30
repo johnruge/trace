@@ -27,6 +27,14 @@ test("rows show how the words were read", () => {
   ]);
 });
 
+test("a figure and a topic asked about together are both shown", () => {
+  const both: Understood = { ...nothing, company: tesla, topic: "borrowing", topicLabel: "New debt", figure: "cash", figureLabel: "Cash" };
+  assert.equal(readingRows(both)[1]?.value, "Cash, New debt");
+  assert.equal(readingRows({ ...both, topic: "earnings", topicLabel: "Earnings announcement" })[1]?.value, "Earnings announcement");
+  const results = [{ kind: "figure" }, { kind: "passage" }] as Reply["results"];
+  assert.match(searchedSummary(reply({ understood: both, results })), /^Figures are from .* Read 6 of 6 8-K filings/);
+});
+
 test("the summary says what was searched", () => {
   const summary = (s: Searched, over: Partial<Reply> = {}) =>
     searchedSummary(reply({ searched: s, understood: { ...nothing, topic: "leadership" }, ...over }));

@@ -12,6 +12,9 @@ type Topic struct {
 	// Items are 8-K section numbers. An 8-K is listed with these, so matching
 	// filings are known before any is downloaded.
 	Items []string
+	// Own is the 8-K section that is only ever about this topic. Being in it is
+	// enough, whatever words the company chose, and it comes before a mention.
+	Own string
 	// Annual and Quarterly are 10-K and 10-Q sections. A 10-Q repeats its numbers
 	// in two parts, so those start with the part: II-1A.
 	Annual, Quarterly []string
@@ -42,7 +45,7 @@ var All = []Topic{
 		ID: "leadership", Label: "Leadership changes", Measured: true, Event: true,
 		Say: []string{"leadership", "leader", "leadership change", "change leadership", "changed leadership", "management change",
 			"ceo", "cfo", "coo", "cto", "chief executive", "chief financial officer", "chief operating officer", "president",
-			"executive", "officer", "resign*", "step down", "stepped down", "stepping down", "retire*", "successor", "appoint*",
+			"executive", "officer", "resign*", "step down", "stepped down", "stepping down", "retire*", "retiring", "who is leaving", "who's leaving", "successor", "appoint*",
 			"new boss", "ousted", "fired", "chief", "succession", "general counsel", "who runs", "who left", "departure", "depart*", "quit", "ceo leave", "ceo left", "ceo leaving", "cfo leave",
 			"cfo left", "cfo leaving"},
 		Items:   []string{"5.02"},
@@ -77,7 +80,7 @@ var All = []Topic{
 	{
 		ID: "deal", Label: "Mergers and acquisitions", Event: true,
 		Say: []string{"acquisition", "acquire*", "acquiring", "deal", "merger", "merge", "merged", "merging", "buyout", "takeover", "divest*", "spin off", "spinoff", "spun off", "merges",
-			"m&a", "sold its", "bought", "buy a company", "buy any companies"},
+			"m&a", "sold its", "bought", "buy", "buys", "buying", "buy a company", "buy any companies"},
 		Items: []string{"2.01", "1.01", "1.02", "7.01", "8.01", "3.02"}, Confirm: []string{"merger", "acqui", "purchase agreement", "divest", "spin", "combination"},
 	},
 	{
@@ -98,10 +101,10 @@ var All = []Topic{
 	},
 	{
 		ID: "borrowing", Label: "New debt", Measured: true, Event: true,
-		Say:   []string{"debt", "indebtedness", "total debt", "long term debt", "credit facility", "new loan", "loan", "borrow*", "bond", "bond offering", "notes offering", "senior notes"},
+		Say:   []string{"debt", "indebtedness", "total debt", "long term debt", "credit facility", "new loan", "loan", "borrow*", "bond", "bond offering", "notes offering", "senior notes", "retire debt", "retiring debt"},
 		Items: []string{"2.03", "1.01", "8.01"}, Annual: []string{"7", "8"}, Quarterly: []string{"I-2", "I-1"},
 		Confirm: []string{"notes", "credit agreement", "loan", "indenture", "borrow", "debt"},
-		Core:    []string{"aggregate principal", "issu", "sale of", "matur", "due 20", "commitment", "proceeds"},
+		Core:    []string{"principal amount", "offering of", "entered into", "completed", "issued", "sale of", "due 20", "commitment"},
 	},
 	{
 		ID: "default", Label: "Default on debt", Event: true,
@@ -109,13 +112,14 @@ var All = []Topic{
 	},
 	{
 		ID: "layoffs", Label: "Layoffs and restructuring", Event: true,
-		Say:   []string{"layoff", "laid off", "laying off", "lay off", "job cut", "cut jobs", "cutting jobs", "workforce reduction", "restructur*", "plant closure"},
-		Items: []string{"2.05", "8.01", "7.01"}, Confirm: []string{"workforce", "restructur", "headcount", "layoff", "reduction in force"},
+		Say: []string{"layoff", "laid off", "laying off", "lay off", "job cut", "cut jobs", "cutting jobs", "workforce reduction", "restructur*", "closure", "plant closure", "plant closing",
+			"store closure", "store closing", "close store", "closing store", "close plant", "closing plant", "close factory", "closing factory"},
+		Items: []string{"2.05", "8.01", "7.01"}, Own: "2.05", Confirm: []string{"workforce", "restructur", "headcount", "layoff", "reduction in force", "closure", "exit or disposal"},
 	},
 	{
 		ID: "impairment", Label: "Write-downs", Event: true,
 		Say:   []string{"impairment", "write down", "writedown", "write off", "writeoff", "impaired", "wrote down", "wrote off", "written down", "written off"},
-		Items: []string{"2.06", "2.02"}, Confirm: []string{"impair", "write"},
+		Items: []string{"2.06", "2.02"}, Own: "2.06", Confirm: []string{"impair", "write"},
 	},
 	{
 		ID: "delisting", Label: "Stock listing", Event: true,

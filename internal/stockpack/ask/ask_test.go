@@ -115,6 +115,9 @@ func brief(q Question) string {
 	if p := q.Period; p != nil {
 		add("(" + p.Label + ")")
 	}
+	if q.Also != nil {
+		add("+ " + brief(Question{Topic: q.Also.Topic, Words: q.Also.Words, Form: q.Also.Form, Period: q.Also.Period}))
+	}
 	if q.Code != "" {
 		add(q.Code)
 		if q.Code == NoCompany || q.Code == SeveralFound {

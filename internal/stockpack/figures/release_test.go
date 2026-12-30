@@ -143,6 +143,36 @@ func TestAnnouncedFourthQuarter(t *testing.T) {
 	}
 }
 
+// A fourth quarter is worked out from totals that are rounded, so it can be one off from
+// what the company says. Then the year before must be there too, and as close.
+func TestFourthQuarterThatIsOneOff(t *testing.T) {
+	t.Parallel()
+	f := maker(t, 8) // the fourth quarters are 1,355 and 1,811
+	q, ok := f.QuarterEnding("2026-12-31")
+	if !ok {
+		t.Fatal("no quarter")
+	}
+	for text, want := range map[string]string{
+		"Revenue 1,812 1,354":                         "1812000000",
+		"Revenue 1,354 1,812":                         "1812000000",
+		"Revenue 1,812 1,354 33.8 %":                  "1812000000",
+		"Revenue 1,812 1,354 33.8 100.0 100.0":        "1812000000", // and its share of revenue
+		"Revenue 1,813 1,354":                         "",           // two off
+		"Revenue 1,900 1,354":                         "",
+		"Revenue 1,354 1,583":                         "",
+		"As previously reported\nRevenue 1,812 1,354": "",
+	} {
+		if got, ok := f.Announced("revenue", q, text); ok != (want != "") || got.Figure.Value != want {
+			t.Errorf("%q: got %q, want %q", text, got.Figure.Value, want)
+		}
+	}
+	// Its columns then show which earnings per share is the quarter's.
+	const text = "Revenue 1,812 1,354\nEarnings per share:\nDiluted 2.06 1.38\n\nRevenue 6,561 4,736\nEarnings per share:\nDiluted 6.98 4.80"
+	if got, _ := f.Announced("eps", q, text); got.Figure.Value != "2.06" || got.Figure.Before == nil || got.Figure.Before.Value != "1.38" {
+		t.Errorf("earnings per share: got %+v", got.Figure)
+	}
+}
+
 func TestNextQuarterIsNamedInTheText(t *testing.T) {
 	t.Parallel()
 	f := maker(t, 6)

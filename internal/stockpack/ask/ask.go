@@ -35,9 +35,10 @@ type Question struct {
 	Form    string   // 8-K, 10-Q or 10-K
 	Item    string   // an 8-K section number
 	Words   []string
-	Period  *Period // nil means the newest
-	Why     bool    // asked why a price moved: show filings from around then
-	Outlook bool    // asked what the company expects, with or without its results
+	Period  *Period   // nil means the newest
+	Why     bool      // asked why a price moved: show filings from around then
+	Outlook bool      // asked what the company expects, with or without its results
+	Also    *Question // a topic asked about beside the figures, as in "cash and debt"
 	Notes   []string
 
 	Code        string
@@ -244,7 +245,7 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 	when := findDates(t, today)
 	threeMonths := t.cutAll(threeMonthsRE)
 
-	q.readMeaning(t)
+	said := q.readMeaning(t)
 	if q.Figure != "" && q.Topic == "earnings" {
 		q.Topic = ""    // the number itself is better than the announcement of it
 		if q.earnings { // "revenue and earnings" is more than revenue
@@ -327,6 +328,8 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 		}
 	}
 
+	q.Also = q.split(said)
+	all := slices.Clone(q.Figures)
 	switch {
 	case q.Topic == "earnings" && q.Figure == "" && len(q.Words) == 0 && !q.Why && q.Item == "" && q.Form != "8-K":
 		q.Figures = Results
@@ -348,6 +351,14 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 		q.Company = &companies[0]
 	}
 	future := q.setPeriod(when, filter, every, filedRE.MatchString(rest), today)
+	if q.Also != nil {
+		q.Also.Company = q.Company
+		q.Also.setPeriod(when, filter, every, filedRE.MatchString(rest), today)
+		// "Cash and debt last quarter": the newest report has both, but was filed after it.
+		if topic, _ := topics.Find(q.Also.Topic); len(topic.Quarterly) > 0 && q.Period != nil && q.Period.Newest && !q.Period.WholeYear {
+			q.Also.Period = nil
+		}
+	}
 
 	if q.Why {
 		q.note("Trace can't say why a price moved. These are the filings from around then.")
@@ -377,6 +388,7 @@ func Read(ix *sec.Index, question string, given Given, now time.Time) Question {
 	case everyoneRE.MatchString(rest):
 		return q.refuse(Everyone)
 	}
+	q.Figures = all // the word that seemed to change them may be the company
 	q.suggest(distinct(ix.Guess(t.typed, string(t.left))))
 	return q.refuse(NoCompany)
 }
@@ -540,6 +552,11 @@ func (q *Question) about(co sec.Company) Suggestion {
 		parts = append(parts, "earnings guidance") // figures beyond the main four, with those
 	} else if ok {
 		parts = append(parts, topic.Say[0])
+	}
+	if q.Also != nil {
+		if topic, ok := topics.Find(q.Also.Topic); ok {
+			parts = append(parts, "and", topic.Say[0])
+		}
 	}
 	if q.Period != nil {
 		parts = append(parts, q.Period.phrase())

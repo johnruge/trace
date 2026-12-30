@@ -31,7 +31,7 @@ Name one company per question. You can also set `company`, `form`, `from` and `t
 
 ## Reading a reply
 
-- One question can ask for several figures. You don't need one search for each.
+- One question can ask for several figures, and for one other topic: `Netflix cash and debt`. You don't need one search for each.
 - `missing` lists figures that were asked for and not found. Tell your reader about them.
 - A figure's `before` is the same time a year earlier. Its `announcement` is the row of the company's results announcement that says the same. With basis `announced`, the number isn't in the data from a 10-Q or 10-K, and that row is the only source.
 - `whole` is all of a short 8-K section, so you rarely need to read the document.

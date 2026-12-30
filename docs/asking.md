@@ -10,7 +10,8 @@ Two kinds of question, which are measured against an answer key with `make score
 - **What did a company report?** `Microsoft earnings last quarter` gives revenue,
   operating income, net income and earnings per share in one reply, each with the year
   before, and what the company said about them. `Ford revenue, net income and EPS 2025`
-  works too. A number that wasn't found is listed as missing.
+  works too. A number that wasn't found is listed as missing. One other topic can come with
+  the figures, as in `Netflix cash and debt`: then you get the numbers, and passages about the debt.
 - **What did it officially announce?** Changes of officers and directors, dividends, share
   buybacks, new debt, guidance and shareholder votes.
 

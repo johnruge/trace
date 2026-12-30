@@ -428,11 +428,11 @@ func (f *Facts) whyMissing(m metric, p period) string {
 	note := fmt.Sprintf("%s isn't tagged for %s.", m.label, when)
 	switch {
 	case last == noDay:
-		return note + " This company has never tagged it, and may not report it."
+		return m.label + " isn't in the machine-readable data that this company sends to the SEC. Its own statements may still show it."
 	case longer:
 		return fmt.Sprintf("%s isn't given on its own for %s, and it can't be worked out from this data.", m.label, when)
 	}
-	return note + " It was last tagged for " + last.words() + "."
+	return note + " It was last tagged for " + last.words() + ". The company's own statements may still show it."
 }
 
 // reports is false if the company hasn't used any of the metric's tags for more than

@@ -111,7 +111,8 @@ Results are announced days or weeks before the report with machine-readable figu
 The announcement's tables have no tags, and every company names its rows differently.
 But they show last year's number beside the new one, and last year's is already known.
 So a row with exactly that number is the right one. If two rows disagree, or a column
-can't be explained, Trace says the number is missing. The cost: some announcements
+can't be explained, Trace says the number is missing. Once the report is out, both numbers
+are known, and a row with the two side by side is the second source. The cost: some announcements
 can't be read until the report is out, about one number in five.
 
 Checked against the later reports of 173 companies. On the last 73, which the rules had
