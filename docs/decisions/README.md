@@ -150,8 +150,9 @@ apart.
 The plan was one public site. But the SEC gives each user one allowance, so all visitors
 would share it, and a server costs money before anyone has shown they want one. Agents
 also get faster answers from a copy on the same computer. So Trace is something to
-download, and the public site is a static demo: real answers saved from a running copy,
-shown by the same code as the app. It can't answer new questions, and it says so.
+download. For a short while there was also a demo site with saved answers. It couldn't
+answer a visitor's own question, so it was removed: the README says the same with less to
+keep up to date.
 
 What only a public server needed is gone: the deploy and backup scripts, HTTPS settings,
 and separate allowances for each visitor. Those held back the one person using a copy,

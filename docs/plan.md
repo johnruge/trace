@@ -5,7 +5,8 @@ themselves and their AI agents. Rules read the question and point at the exact p
 figure. There is no AI inside it, and it never answers "yes" or "no": it shows where to
 look.
 
-Tick a task in the pull request that finishes it.
+**Paused on December 29, 2026.** Trace works, and nothing below is being worked on. Tick a
+task in the pull request that finishes it.
 
 ## Built
 
@@ -19,7 +20,7 @@ Tick a task in the pull request that finishes it.
 - [x] No accounts, and questions stay in the browser
 - [x] For agents: a web API with a description, `/llms.txt`, and an MCP address
 - [x] A plain white page, and a viewer that shows the filing itself with the passage marked
-- [x] A [demo site](https://trace-filings.vercel.app) with saved answers and set-up steps, and forms for reporting problems
+- [x] Forms for reporting problems
 - [x] Connected to Claude Code by hand: it searched, read a filing and quoted it
 - [x] Only the computer it runs on can reach it, and nothing is left that only a public server needed
 

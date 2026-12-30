@@ -8,10 +8,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "build-demo": "tsc && vite build --config vite.demo.config.ts",
-    "save-demo": "node demo/save.mjs",
     "typecheck": "tsc",
-    "test": "node --test src/*.test.ts demo/*.test.ts"
+    "test": "node --test src/*.test.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
