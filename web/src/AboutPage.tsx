@@ -27,8 +27,8 @@ export function AboutPage() {
           <p>Every number and quote links to the filing it came from, so you can check it.</p>
         </section>
         <section>
-          <h2>Rules, not AI</h2>
-          <p>It finds what companies wrote. It never writes an answer of its own.</p>
+          <h2>No AI in it</h2>
+          <p>It is a database search that follows fixed rules. It never writes an answer of its own.</p>
         </section>
         <section>
           <h2>On your computer</h2>
