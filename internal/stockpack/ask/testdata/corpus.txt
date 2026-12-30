@@ -109,8 +109,8 @@ mircosoft revenue => =revenue [mircosoft] no_company <$MSFT revenue>
 nividia earnings => earnings [nividia] no_company <$NVDA earnings>
 
 # Refusals
-should I buy Tesla? => TSLA [buy] advice
-is NVDA a good buy right now => NVDA [good, buy] (filed on Dec 27, 2026) advice
+should I buy Tesla? => TSLA deal advice
+is NVDA a good buy right now => NVDA deal [good] (filed on Dec 27, 2026) advice
 will Apple stock go up tomorrow => AAPL advice
 TSLA price => TSLA [price] price
 What is Nvidia's market cap? => NVDA [market, cap] price
@@ -162,7 +162,7 @@ how much is Tesla stock => TSLA price
 tesla price today => TSLA [price] (filed on Dec 27, 2026) price
 What should I know about Tesla's risks? => TSLA risks
 Did Tesla's board recommend the merger? => TSLA board [merger, recommend]
-Did the Tesla board fire the CEO? => TSLA board [ceo, fire]
+Did the Tesla board fire the CEO? => TSLA leadership
 Tesla cash dividend => TSLA dividend
 Pfizer trial results => PFE [trial results]
 Amazon same-store sales => AMZN [same store sales]
@@ -257,8 +257,8 @@ Tesla layoffs 15 April => TSLA layoffs (filed on Apr 15, 2026)
 Tesla layoffs 4/2024 => TSLA layoffs (filed from Apr 1, 2024 to Apr 30, 2024)
 
 # Not advice, and not a share price
-Did Apple buy or sell any businesses in 2024? => AAPL [buy, sell, businesses] (covers 2024)
-nvidia: buy or sell? => NVDA [buy, sell] advice
+Did Apple buy or sell any businesses in 2024? => AAPL deal [sell, businesses] (filed in 2024)
+nvidia: buy or sell? => NVDA deal [sell] advice
 Will Tesla double production? => TSLA [double, production]
 Will Tesla fall short of guidance? => TSLA guidance [fall, short]
 Will Tesla fall tomorrow? => TSLA [fall] advice
@@ -296,7 +296,7 @@ Microsoft revenue, net income and EPS last quarter => MSFT =revenue =net_income 
 Microsoft revenue and earnings Q3 2024 => MSFT =revenue =operating_income =net_income =eps (covers Q3 2024)
 Tesla revenue and operating cash flow and capex 2024 => TSLA =revenue =operating_cash =capex (covers 2024)
 Apple iphone revenue and net income => AAPL =revenue [iphone, net income]
-Tesla dividend and net income => TSLA dividend =net_income
+Tesla dividend and net income => TSLA =net_income + dividend
 Nvidia results quarter ended July 26, 2026 => NVDA earnings (covers calendar Q2 2026)
 Costco earnings since 2024 => COST earnings (covers 2024 to 2026)
 Tesla earnings recently => TSLA earnings (newest reported quarter)
@@ -374,3 +374,30 @@ disney orchestra quartet => DIS [orchestra, quartet]
 tesla earning call transcript => TSLA earnings [call, transcript] unsupported_form
 apple agreements => AAPL agreement
 tesla layoff => TSLA layoffs
+
+# Figures in a list with one other topic
+Netflix cash, total assets and total debt last quarter => NFLX =cash =assets (newest reported quarter) + borrowing
+Apple cash and debt => AAPL =cash + borrowing
+Tesla revenue and free cash flow last year => TSLA =revenue (newest reported year) + discussion [free cash flow] (covers 2025)
+gross margin and revenue for Nike => NKE =revenue + discussion [gross margin]
+Coca-Cola earnings and dividend this year => KO earnings (covers calendar 2026) + dividend (filed since Jan 1, 2026)
+Microsoft dividend and earnings last quarter => MSFT earnings (newest reported quarter) + dividend
+Ford revenue growth and layoffs 2025 => F =revenue (covers 2025) + layoffs (filed in 2025)
+Apple services revenue and debt => AAPL borrowing =revenue [services]
+Netflix revenue and subscribers => NFLX =revenue [subscribers]
+Tesla revenue and guidance => TSLA guidance =revenue
+revenue from acquisitions and debt at Oracle => deal =revenue [debt, oracle] no_company
+Delta cash and total assets => =cash =assets [delta, total assets] no_company
+Delta cash and debt => borrowing =cash [delta] no_company
+
+# Words found by reading filings
+who is retiring from Ford => F leadership
+who is leaving Ford => F leadership
+what company is Uber buying => UBER deal
+Starbucks store closures => SBUX layoffs
+is Target closing stores => TGT layoffs
+who resigned from Nike's board => NKE leadership
+which directors resigned from Apple this year => AAPL leadership (filed since Jan 1, 2026)
+Apple share buy back => AAPL buyback
+Is Intel closing a factory? => INTC properties [closing]
+Ford retiring debt => F borrowing

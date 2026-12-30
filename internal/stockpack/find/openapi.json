@@ -16,7 +16,7 @@
       "get": {
         "operationId": "findInFilings",
         "summary": "Search one company's filings",
-        "description": "Returns passages, figures and filings that match the question. Check understood to see how the question was read, and searched to see what was looked at.\n\nOne question can ask for several figures. A question about earnings returns revenue, operating income, net income and earnings per share with the year before, and what the company said about them; missing lists any that weren't found.\n\nIf status is fetching, some filings are still being downloaded: wait retryAfter seconds, then send the same request again. Results that are ready are already included.\n\nA question that is unclear or can't be answered still gets a 200 reply, with status refused, a code and a note.",
+        "description": "Returns passages, figures and filings that match the question. Check understood to see how the question was read, and searched to see what was looked at.\n\nOne question can ask for several figures, and for one other topic, as in Netflix cash and debt. A question about earnings returns revenue, operating income, net income and earnings per share with the year before, and what the company said about them; missing lists any that weren't found.\n\nIf status is fetching, some filings are still being downloaded: wait retryAfter seconds, then send the same request again. Results that are ready are already included.\n\nA question that is unclear or can't be answered still gets a 200 reply, with status refused, a code and a note.",
         "parameters": [
           {
             "name": "q",
@@ -400,7 +400,7 @@
           },
           "topic": {
             "type": "string",
-            "description": "The ID of the topic recognized, such as leadership."
+            "description": "The ID of the topic recognized, such as leadership. It can come with figures: then the results have both."
           },
           "topicLabel": {
             "type": "string",

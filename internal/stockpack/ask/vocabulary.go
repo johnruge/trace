@@ -76,7 +76,7 @@ var moneyMoves = wordSet(`spend spends spent spending earn earns earned earning 
 // topicFiller are words that say what the topic already says: a dividend is always
 // declared, and a filing may use another word for it.
 var topicFiller = map[string]map[string]bool{
-	"leadership": wordSet(`left leave leaves leaving join joined joins joining hire hired hires hiring name named replace replaced replaces replacing people person anyone someone who's`),
+	"leadership": wordSet(`left leave leaves leaving join joined joins joining hire hired hires hiring name named replace replaced replaces replacing people person anyone someone who's fire`),
 	"board":      wordSet(`left leave leaving join joined joins joining elect elected add added new named people person anyone someone`),
 	"dividend":   wordSet(`declare declared declares declaring pay pays paid paying raise raised raising increase increased increasing size`),
 	"buyback":    wordSet(`authorize authorized authorizes authorizing approve approved buy buying program plan programme`),
@@ -159,10 +159,22 @@ func figurePhrase(id string) string {
 	return ""
 }
 
+// mention is a topic or a figure that a question names.
+type mention struct {
+	kind   kind
+	id     string
+	typed  string
+	listed bool // "and" or a comma stands between it and the one before
+}
+
+// other reports whether it isn't about a figure. Earnings are four of them.
+func (m mention) other() bool { return m.kind != aFigure && m.id != "earnings" }
+
 // readMeaning finds the topic and the figures. The first topic counts; any other
 // becomes a word to search for.
-func (q *Question) readMeaning(t *text) {
+func (q *Question) readMeaning(t *text) (said []mention) {
 	words := tokens(t.low)
+	last := 0 // where the mention before ended
 	for i := 0; i < len(words); {
 		p, n := phraseAt(t.low, words[i:])
 		if n == 0 {
@@ -175,6 +187,8 @@ func (q *Question) readMeaning(t *text) {
 			q.Outlook = q.Outlook || p.id == "guidance"
 		}
 		typed := strings.Join(strings.FieldsFunc(string(t.low[start:end]), isGap), " ")
+		said = append(said, mention{p.kind, p.id, typed, inList(string(t.low[last:start]))})
+		last = end
 		switch {
 		case p.kind == aFigure:
 			q.figure(p.id)
@@ -186,6 +200,8 @@ func (q *Question) readMeaning(t *text) {
 			}
 		case p.kind == aTopic && (p.id == "earnings" && q.Topic == "guidance" || p.id == "guidance" && q.Topic == "earnings"):
 			// Read decides below what both together mean.
+		case p.kind == aTopic && (p.id == "board" && q.Topic == "leadership" || p.id == "leadership" && q.Topic == "board"):
+			q.Topic = "leadership" // "who resigned from the board": both are in the same section
 		case p.kind == aTopic && (q.Topic == "" || q.Topic == p.id):
 			q.Topic = p.id
 			q.earnings = q.earnings || p.words[0] == "earnings"
@@ -198,6 +214,66 @@ func (q *Question) readMeaning(t *text) {
 		t.cut(start, end)
 		i += n
 	}
+	return said
+}
+
+// inList reports whether the words between two mentions only join them.
+func inList(between string) bool {
+	joined := strings.ContainsAny(between, ",&")
+	for _, w := range tokens([]byte(between)) {
+		switch {
+		case w.text == "and", w.text == "plus":
+			joined = true
+		case !filler[w.plain()] && !figureFiller[w.text]:
+			return false
+		}
+	}
+	return joined
+}
+
+// split takes one topic out of a list with figures, such as "cash and debt". Trace
+// has no figure for debt, and searching for both as words would lose the cash. It
+// returns the question about that topic, and leaves the one about the figures. Any
+// word that isn't in the list may be about a part of the company, as in "cloud
+// revenue and debt", so then it does nothing.
+func (q *Question) split(said []mention) *Question {
+	topic, figures := "", false
+	var words []string
+	for i, m := range said {
+		switch {
+		case m.kind == justWords || m.id == "guidance" || i > 0 && !m.listed && m.other() != said[i-1].other():
+			return nil
+		case !m.other():
+			figures = true
+		case topic != "" && topic != m.id:
+			return nil
+		default:
+			topic = m.id
+			if longSections[m.id] && !sectionNames[m.typed] {
+				words = append(words, m.typed)
+			}
+		}
+	}
+	if !figures || topic == "" || q.Why || q.Outlook || q.Item != "" || q.Form == "8-K" {
+		return nil
+	}
+	for _, w := range q.Words {
+		if !slices.ContainsFunc(said, func(m mention) bool { return m.typed == w }) {
+			return nil
+		}
+	}
+	also := &Question{Topic: topic, Form: q.Form, Words: append([]string{}, words...)}
+	q.Topic, q.Words = "", []string{}
+	switch {
+	case !q.results:
+	case q.Figure == "":
+		q.Topic = "earnings"
+	default:
+		for _, id := range Results {
+			q.figure(id)
+		}
+	}
+	return also
 }
 
 // phraseAt finds the longest phrase that words begin with, and how many words it has.

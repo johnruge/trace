@@ -467,3 +467,26 @@ func TestWholeSection(t *testing.T) {
 		t.Error("a long section was given whole")
 	}
 }
+
+// Companies rarely say "layoffs". Item 2.05 is about nothing else, so it counts
+// whatever its words are, and comes before a mention in the press release.
+func TestOwnSectionNeedsNoWords(t *testing.T) {
+	t.Parallel()
+	const filing = "FORM 8-K\n\nItem 2.05 Costs Associated with Exit or Disposal Activities\n\n" +
+		"On February 27, management approved certain organizational changes, which are expected to result in charges of about $300 million, primarily associated with employee severance costs.\n\n" +
+		"SIGNATURES\n\nDemo Shoes, Inc."
+	const release = "Outlook\n\nAdjusted earnings per share are expected to be $1.15 to $1.35, which excludes $0.15 of restructuring expenses."
+	q := Query{Form: "8-K", Kind: "8-K", Items: []string{"2.05", "9.01"}, Topic: "layoffs"}
+	own, _ := search(t, filing, q)
+	q.Kind = "EX-99.1"
+	mention, _ := search(t, release, q)
+	if len(own) == 0 || len(mention) == 0 {
+		t.Fatalf("found %d in the section and %d in the release", len(own), len(mention))
+	}
+	if !strings.Contains(filing[own[0].Start:own[0].End], "employee severance") || !own[0].Strong {
+		t.Errorf("first is %+v %q", own[0], filing[own[0].Start:own[0].End])
+	}
+	if mention[0].Score >= own[0].Score || mention[0].Strong {
+		t.Errorf("the mention scored %v and the section %v", mention[0].Score, own[0].Score)
+	}
+}

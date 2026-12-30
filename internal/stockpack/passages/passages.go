@@ -31,7 +31,7 @@ type Passage struct {
 	Why                  string  // which words or section matched
 	Score                float64 // higher is better, comparable between documents
 	FromTable            bool    // a guess: several numbers and few words
-	Strong               bool    // it has amounts and several of the topic's main words, if there are such words
+	Strong               bool    // more than a mention: in one of the topic's sections, or with several of its main words
 	HasJob               bool    // the sentence about a change names the job asked about
 }
 
@@ -78,6 +78,7 @@ type candidate struct {
 	section int    // its place in the list of searched sections
 	key     string // the section's number, if known
 	asked   bool   // it is in a section the topic or the question points to
+	own     bool   // it is in the section that is only about the topic
 	hits    uint32 // one bit for each word of the question that it has
 	about   bool   // it has one of the topic's own words
 	extra   int    // how many more of them it has
@@ -141,7 +142,12 @@ func Search(text string, q Query, limit int) (found []Passage, note string) {
 			p.WholeStart, p.WholeEnd = s.start, s.end
 		}
 		p.Why = why(text[p.Start:p.End], place, c, topic, terms)
-		p.Strong = len(topic.Core) == 0 || c.core > 1
+		switch {
+		case topic.Own != "":
+			p.Strong = c.asked && c.about
+		default:
+			p.Strong = len(topic.Core) == 0 || c.core > 1
+		}
 		p.FromTable = fromTable(text[p.Start:p.End])
 		found = append(found, p)
 	}
@@ -227,7 +233,7 @@ func candidates(text string, parts []section, keys []string, topic topics.Topic,
 		}
 		under := false
 		for _, p := range split(text, s.start, s.end) {
-			c := candidate{span: p, section: i, key: key, asked: asked}
+			c := candidate{span: p, section: i, key: key, asked: asked, own: asked && key == topic.Own}
 			lower := strings.ToLower(text[p.start:p.end])
 			c.hits = hits(lower, terms)
 			// With nothing to look for, only the section asked for will do.
@@ -239,7 +245,7 @@ func candidates(text string, parts []section, keys []string, topic topics.Topic,
 				c.core = countStarting(lower, topic.Core)
 			}
 			c.under, c.extra = under, countStarting(lower, confirm)-1
-			c.about = len(confirm) == 0 && (asked || len(terms) > 0) || c.extra >= 0 || under || len(confirm) == 0 && c.core > 1
+			c.about = c.own || len(confirm) == 0 && (asked || len(terms) > 0) || c.extra >= 0 || under || len(confirm) == 0 && c.core > 1
 			if topic.ID == "leadership" {
 				c.event = findEvent(text[p.start:p.end], job)
 				// The section also covers pay, so its words alone don't make it a change.
@@ -302,6 +308,9 @@ func rank(text string, all []candidate, terms []term, report bool) []candidate {
 			c.score += float64(min(max(c.extra, 0), 3))/2 + float64(min(c.core, 4))
 		}
 		if c.under {
+			c.score++
+		}
+		if c.own {
 			c.score++
 		}
 		if warning || noChange.MatchString(text[c.start:c.end]) {

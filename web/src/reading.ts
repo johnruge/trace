@@ -9,7 +9,9 @@ export type Row = { label: string; value: string };
 export function readingRows(u: Understood): Row[] {
   const rows = [{ label: "Company", value: u.company ? companyName(u.company) : "Not found yet" }];
 
-  const subject = [u.topicLabel || u.figureLabel, u.item && `Item ${u.item}`, ...(u.words ?? []).map((w) => `“${w}”`)];
+  // "Cash and debt" is a figure and a topic. Earnings are both at once.
+  const about = u.topicLabel && u.topic !== "earnings" ? [u.figureLabel, u.topicLabel] : [u.topicLabel || u.figureLabel];
+  const subject = [...about, u.item && `Item ${u.item}`, ...(u.words ?? []).map((w) => `“${w}”`)];
   const wanted = subject.filter(Boolean).join(", ");
   if (wanted) rows.push({ label: "Looking for", value: wanted });
 
@@ -33,9 +35,11 @@ export function searchedSummary({ searched: s, understood: u, results }: Reply):
   const parts: string[] = [];
   // With nothing to look for, only the list of filings was used, not their text.
   const listOnly = !u.topic && !u.figure && !u.item && !u.words?.length;
-  if (results?.some((r) => r.kind === "figure")) parts.push("Figures are from the data companies file with their 10-Q and 10-K reports, or from their results announcement where it says so.");
-  else if (s.matching > 0 && !listOnly) parts.push(`Read ${s.read} of ${filings(s)}.`);
-  else if (s.forms?.length) parts.push(`The SEC's list shows ${filings(s)}.`);
+  const figures = results?.some((r) => r.kind === "figure");
+  const passagesToo = u.topic !== "earnings" && results?.some((r) => r.kind === "passage"); // "cash and debt"
+  if (figures) parts.push("Figures are from the data companies file with their 10-Q and 10-K reports, or from their results announcement where it says so.");
+  if (s.matching > 0 && !listOnly && (!figures || passagesToo)) parts.push(`Read ${s.read} of ${filings(s)}.`);
+  else if (!figures && s.forms?.length) parts.push(`The SEC's list shows ${filings(s)}.`);
   if (s.listReachesBackTo && (!s.from || s.from < s.listReachesBackTo)) {
     parts.push(`That list goes back to ${formatDate(s.listReachesBackTo)}; earlier filings weren't searched.`);
   }

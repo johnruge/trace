@@ -274,13 +274,15 @@ func Reads(metric string) bool { return rowNames[metric] != nil }
 
 // known is what the figures already say about a quarter and the ones before it.
 type known struct {
-	yearAgo  *big.Rat   // the same quarter a year earlier
-	between  []*big.Rat // the three quarters after that
-	hole     bool       // some of those aren't known
-	soFar    *big.Rat   // this year up to the quarter before
-	toDate   *big.Rat   // the year to date a year earlier; for a fourth quarter, that whole year
-	older    []*big.Rat // totals from before, which can't be the new number
-	thisYear *big.Rat   // for a fourth quarter, this whole year, if it is reported
+	yearAgo   *big.Rat   // the same quarter a year earlier
+	between   []*big.Rat // the three quarters after that
+	hole      bool       // some of those aren't known
+	soFar     *big.Rat   // this year up to the quarter before
+	toDate    *big.Rat   // the year to date a year earlier; for a fourth quarter, that whole year
+	older     []*big.Rat // totals from before, which can't be the new number
+	thisYear  *big.Rat   // for a fourth quarter, this whole year, if it is reported
+	now       *big.Rat   // the quarter itself, if its report is out
+	workedOut bool       // now or yearAgo is a year's total minus nine months, both rounded
 }
 
 func (f *Facts) known(m metric, t tagName, unit string, q Quarter) known {
@@ -288,6 +290,7 @@ func (f *Facts) known(m metric, t tagName, unit string, q Quarter) known {
 	facts := f.tags[t.name][unit]
 	get := func(p period) *big.Rat {
 		if a, ok := f.amount(facts, m.kind, t.name, p); ok {
+			k.workedOut = k.workedOut || a.formula != "" && (p.end == q.p.end || p.end == q.yearAgo.end)
 			return a.value
 		}
 		return nil
@@ -301,7 +304,7 @@ func (f *Facts) known(m metric, t tagName, unit string, q Quarter) known {
 		}
 		return nil
 	}
-	k.yearAgo = get(q.yearAgo)
+	k.yearAgo, k.now = get(q.yearAgo), get(q.p)
 	for _, p := range f.periods {
 		if p.quarter != 0 && p.end > q.yearAgo.end+slack && p.end < q.p.end-slack {
 			k.between = append(k.between, get(p))
@@ -516,8 +519,16 @@ func rowsFor(m metric, text string) (rows []row) {
 	return rows
 }
 
-// read finds the new number in a row by the ones that are known.
+// read finds the quarter's number in a row by the ones that are known.
 func (k known) read(m metric, r row, scale int64, layouts []layout) (reading, bool) {
+	if got, ok := k.readNew(m, r, scale, layouts); ok {
+		return got, true
+	}
+	return k.readReported(m, r, scale)
+}
+
+// readNew needs only what was known before the announcement.
+func (k known) readNew(m metric, r row, scale int64, layouts []layout) (reading, bool) {
 	cells := r.cells
 	got := reading{scale: scale, row: r}
 	fewest := 3 // digits; shorter numbers match by chance
@@ -711,6 +722,52 @@ func (k known) readYearEnd(r row, scale int64) (reading, bool) {
 		return got, false
 	}
 	return got, k.nearly(cells[got.now], cells[year], scale)
+}
+
+// readReported is for a quarter whose report is already out, so that both numbers are
+// known. Side by side in a row, they are the surest sign. A fourth quarter is a year's
+// total minus nine months. Those are rounded, so its last digit can differ from what
+// the company says.
+func (k known) readReported(m metric, r row, scale int64) (got reading, ok bool) {
+	if k.now == nil || k.yearAgo == nil || r.doubtful || r.recast {
+		return got, false
+	}
+	shows := func(c cell, amount *big.Rat) bool {
+		return c.digits >= 3 && c.is(amount, scale) || k.workedOut && c.nearly(amount, scale)
+	}
+	for i := range len(r.cells) - 1 {
+		for _, at := range [][2]int{{i, i + 1}, {i + 1, i}} { // the new quarter first, or last
+			a, b := r.cells[at[0]], r.cells[at[1]]
+			if !shows(a, k.now) || !shows(b, k.yearAgo) || !alike(m, a, b) {
+				continue
+			}
+			if ok {
+				return got, false
+			}
+			got, ok = reading{now: at[0], before: at[1], scale: scale, rank: everything, row: r}, true
+			if len(r.cells) > 3 { // a plainer row shows better where the columns are
+				got.rank = likely
+			}
+		}
+	}
+	return got, ok
+}
+
+// nearly is like is, but the last digit may be one off.
+func (c cell) nearly(amount *big.Rat, scale int64) bool {
+	if c.digits < 4 {
+		return false
+	}
+	one := big.NewRat(1, 1)
+	for range c.decimals {
+		one.Quo(one, big.NewRat(10, 1))
+	}
+	for _, off := range []*big.Rat{new(big.Rat), one, new(big.Rat).Neg(one)} {
+		if (cell{value: new(big.Rat).Add(c.value, off), decimals: c.decimals, digits: c.digits}).is(amount, scale) {
+			return true
+		}
+	}
+	return false
 }
 
 // alike refuses a neighbour that can't be the same kind of number, such as the

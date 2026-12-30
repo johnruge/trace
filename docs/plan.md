@@ -25,8 +25,8 @@ Tick a task in the pull request that finishes it.
 
 ## Before telling people about it
 
-- [ ] Compare about 20 real filings with what Trace finds in them, by eye
-- [ ] Compare figures for five real companies with their filings
+- [x] Compare about 20 real filings with what Trace finds in them, by eye: 35 filings of 12 companies
+- [x] Compare figures for five real companies with their filings: Netflix, Starbucks, Caterpillar, Delta, Nike and Salesforce
 - [ ] Connect one other local agent by hand
 - [ ] Try it on Windows with WSL, and on Linux
 

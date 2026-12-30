@@ -2,6 +2,7 @@ package find
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +69,30 @@ func TestSeveralFiguresInOneQuestion(t *testing.T) {
 	}
 	if strings.Join(r.Understood.Figures, " ") != "revenue cash eps" {
 		t.Errorf("read as %v", r.Understood.Figures)
+	}
+}
+
+// Trace has no figure for a topic such as leadership, but the revenue must not be lost.
+func TestFiguresAndATopicInOneQuestion(t *testing.T) {
+	t.Parallel()
+	s := service(t, &sectest.SEC{})
+	for _, q := range []string{"DEMO revenue, cash and leadership changes", "Demo Motors leadership changes and revenue and cash"} {
+		r := search(t, s, q)
+		got := shown(r)
+		if got["revenue"].Figure == nil || got["cash"].Figure == nil || r.Status != Complete {
+			t.Errorf("%s: %s, figures %+v", q, r.Status, got)
+		}
+		about := slices.ContainsFunc(r.Results, func(x Result) bool { return x.Kind == "passage" && slices.Contains(x.Items, "5.02") })
+		if !about || r.Understood.Topic != "leadership" || len(r.Understood.Figures) != 2 || !slices.Contains(r.Searched.Forms, "8-K") || !strings.Contains(r.Note, "passages are about: leadership changes") {
+			t.Errorf("%s: read as %+v, searched %+v, %s", q, r.Understood, r.Searched, r.Note)
+		}
+	}
+	// With nothing about the topic, it says so, and never "no".
+	if r := search(t, s, "DEMO revenue and bankruptcy"); shown(r)["revenue"].Figure == nil || !strings.Contains(r.Note, "Nothing was found about: bankruptcy") {
+		t.Errorf("%+v: %s", r.Results, r.Note)
+	}
+	if r := search(t, s, "DEMO earnings and leadership changes"); len(shown(r)) < 3 || r.Lead {
+		t.Errorf("%+v: %s", r.Results, r.Note)
 	}
 }
 

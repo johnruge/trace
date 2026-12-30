@@ -426,6 +426,9 @@ func (r *Reply) confirm(s *Service, a *announcement, question string) {
 		case !ok:
 		case same(f.Value, got.Figure.Value):
 			r.Results[i].Announcement = a.place(s, f.Metric, question)
+			if f.Basis == "calculated" && f.Value != got.Figure.Value {
+				r.say(f.Label + " was worked out from rounded totals, so its last digit can differ from the announcement.")
+			}
 		default:
 			r.say(fmt.Sprintf("The results announcement gives another number for %s: %s. The one here is from the later report.", strings.ToLower(f.Label), got.Figure.Value))
 		}

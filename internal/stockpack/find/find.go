@@ -85,6 +85,9 @@ func (s *Service) Find(ctx context.Context, savedOnly bool, in Asked, wait time.
 		if err == nil && len(r.Results) == 0 && r.Status != Fetching {
 			err = s.insteadOfFigures(ctx, deadline, savedOnly, &r, list, q, in.Q, limit)
 		}
+		if err == nil && q.Also != nil {
+			err = s.also(ctx, deadline, savedOnly, &r, list, *q.Also, in.Q, min(limit, 3))
+		}
 	default:
 		if q.Figure != "" {
 			if len(q.Words) == 0 {
@@ -142,12 +145,58 @@ func (s *Service) insteadOfFigures(ctx, deadline context.Context, savedOnly bool
 	return nil
 }
 
+// also adds passages about a topic that was asked about beside the figures. What it
+// searched is added to what is there, so an empty part can't be taken for "no".
+func (s *Service) also(ctx, deadline context.Context, savedOnly bool, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
+	more := Reply{Status: Complete, Searched: Searched{Forms: []string{}, Failed: []Missing{}}}
+	if err := s.passages(ctx, deadline, savedOnly, &more, list, q, question, limit); err != nil {
+		return err
+	}
+	topic, _ := topics.Find(q.Topic)
+	about := "The passages are about: " + strings.ToLower(topic.Label) + "."
+	switch {
+	case len(more.Results) > 0 && more.Lead:
+		about += " They are places to start reading, not a full answer."
+	case len(more.Results) == 0 && more.Status != Fetching:
+		about = "Nothing was found about: " + strings.ToLower(topic.Label) + ". It doesn't mean it didn't happen."
+	}
+	r.say(about)
+	r.say(strings.TrimSpace(strings.Replace(more.Note, isLead, "", 1)))
+	r.Results = append(r.Results, more.Results...)
+	r.Suggestions = append(r.Suggestions, more.Suggestions...)
+	for _, form := range more.Searched.Forms {
+		if !slices.Contains(r.Searched.Forms, form) {
+			r.Searched.Forms = append(r.Searched.Forms, form)
+		}
+	}
+	r.Searched.Matching += more.Searched.Matching
+	r.Searched.Read += more.Searched.Read
+	r.Searched.Failed = append(r.Searched.Failed, more.Searched.Failed...)
+	if r.Searched.From == "" {
+		r.Searched.From, r.Searched.To = more.Searched.From, more.Searched.To
+	}
+	switch {
+	case more.Status == Fetching, r.Status == Complete && more.Status != Complete:
+		r.Status, r.Code, r.RetryAfter = more.Status, more.Code, max(r.RetryAfter, more.RetryAfter)
+		if r.Status == Unavailable { // the figures are still worth having
+			r.Status = Partial
+		}
+	}
+	return nil
+}
+
+// isLead is said about topics that Trace isn't measured on.
+const isLead = "These are places to start reading, not a full answer."
+
 func (r *Reply) understand(q ask.Question) {
 	u := Understood{Company: q.Company, Topic: q.Topic, Figure: q.Figure, Form: q.Form, Item: q.Item, Words: q.Words, Period: q.Period}
+	if q.Also != nil {
+		u.Topic, u.Words = q.Also.Topic, q.Also.Words
+	}
 	if u.Words == nil {
 		u.Words = []string{}
 	}
-	if t, ok := topics.Find(q.Topic); ok {
+	if t, ok := topics.Find(u.Topic); ok {
 		u.TopicLabel = t.Label
 	} else if q.Item != "" {
 		u.TopicLabel = topics.Items[q.Item]
@@ -310,9 +359,10 @@ func (s *Service) link(id int64, start, end int, question string) string {
 type hit struct {
 	result Result
 	score  float64
-	report bool // from a 10-K or 10-Q
-	job    bool // about the job that was asked about
-	strong bool // more than a mention
+	report bool   // from a 10-K or 10-Q
+	job    bool   // about the job that was asked about
+	strong bool   // more than a mention
+	note   string // what to know about its document
 }
 
 func byScore(a, b hit) int { return cmp.Compare(b.score, a.score) }
@@ -385,13 +435,10 @@ func (s *Service) passages(ctx, deadline context.Context, savedOnly bool, r *Rep
 		var found []hit
 		for _, d := range docs {
 			ps, note := passages.Search(d.Text, passages.Query{Form: f.Form, Kind: d.Type, Items: f.Items, Topic: q.Topic, Item: q.Item, Words: q.Words, Job: job}, limit)
-			if len(ps) > 0 {
-				r.say(note)
-			}
 			for _, p := range ps {
 				res := s.passage(f, d, p, question)
 				res.OutsidePeriod = c.outside
-				found = append(found, hit{res, p.Score, strings.HasPrefix(f.Form, "10-"), p.HasJob, p.Strong})
+				found = append(found, hit{res, p.Score, strings.HasPrefix(f.Form, "10-"), p.HasJob, p.Strong, note})
 			}
 		}
 		slices.SortStableFunc(found, byScore)
@@ -427,11 +474,12 @@ func (s *Service) passages(ctx, deadline context.Context, savedOnly bool, r *Rep
 	})
 	for _, h := range hits[:min(len(hits), limit)] {
 		r.Results = append(r.Results, h.result)
+		r.say(h.note)
 	}
 	if len(r.Results)+len(bare)+len(unread) > 0 {
 		r.say(topic.Note)
 		if r.Lead = !topic.Measured && q.Item == ""; r.Lead {
-			r.say("These are places to start reading, not a full answer.")
+			r.say(isLead)
 		}
 	}
 	if err := s.addFilings(ctx, r, unread[:min(len(unread), limit-len(r.Results))], "Listed under this topic, but not read yet", c.outside); err != nil {

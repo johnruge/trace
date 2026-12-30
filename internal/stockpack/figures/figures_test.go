@@ -198,7 +198,7 @@ func TestAnswer(t *testing.T) {
 		{"range too long", "2026-03-01", "revenue", nvidia(true), Wanted{Year: math.MinInt, YearTo: 2022},
 			[]string{"26914 2021-02-01 2022-01-30 2022/2021 reported"}, "newest 10 years"},
 		{"before the data", "2026-03-01", "revenue", nvidia(true), Wanted{Year: 1999}, nil, "no period"},
-		{"no such tag", "2026-03-01", "inventory", nvidia(true), Wanted{}, nil, "never tagged"},
+		{"no such tag", "2026-03-01", "inventory", nvidia(true), Wanted{}, nil, "may still show it"},
 		{"stale", "2026-06-01", "revenue", tesla(false), Wanted{},
 			[]string{"28095 2025-07-01 2025-09-30 Q3 2025/Q3 2025 reported"}, "no newer quarterly"},
 		{"unknown figure", "2026-03-01", "ebitda", nvidia(true), Wanted{}, nil, "doesn't know"},
