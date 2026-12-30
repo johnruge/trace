@@ -5,11 +5,11 @@ number or passage, with a link to the filing. It is free, and runs on your own c
 
 It is made for AI agents that need facts they can check, and has a page for people too.
 
-**[See the demo](https://trace-filings.vercel.app)**, which shows real saved answers.
-
     Microsoft earnings last quarter
     Nvidia guidance
     Coca-Cola dividend this year
+
+**Status:** it works, and is paused. No new features are planned for now.
 
 ## There is no AI in it
 
@@ -44,31 +44,37 @@ Windows with WSL may work, but nobody has tried it.
 The first start takes a few minutes. It also begins saving the newest filings of the 25
 largest companies, but you can ask about any company straight away.
 
-## Use it your way
+## Use it
 
-| Where | How |
+**In your browser:** type a question at http://localhost:8080.
+
+**From a script:** `curl "http://localhost:8080/api/find?q=microsoft+earnings+last+quarter"`
+
+**With an AI agent,** over MCP, the standard way for agents to call a tool. In Claude Code:
+
+    claude mcp add --scope user --transport http trace http://localhost:8080/mcp
+
+Then ask as usual: "Use trace to find when Apple announced its new CEO." The agent gets two
+tools:
+
+| Tool | What it does |
 |---|---|
-| Your browser | Type a question at http://localhost:8080 |
-| Claude Code | `claude mcp add --scope user --transport http trace http://localhost:8080/mcp` |
-| Another agent | Give it the MCP address, `http://localhost:8080/mcp` |
-| A script | `curl "http://localhost:8080/api/find?q=microsoft+earnings+last+quarter"` |
+| `search_filings` | Takes a question, and returns numbers and passages with links to their filings |
+| `read_document` | Returns more of a saved filing, to read around a passage |
 
-The agent must run on your computer. One on a website, such as ChatGPT in the browser,
-can't reach it. Agents can read how to use Trace at `/llms.txt`, and programs at
-`/openapi.json`.
+Other agents that support MCP over HTTP need only the address, `http://localhost:8080/mcp`.
+So far only Claude Code has been tried. The agent must run on your computer: one on a
+website, such as ChatGPT in the browser, can't reach it. Agents can read how to use Trace at
+`/llms.txt`, and programs at `/openapi.json`.
 
 ## Good to know
 
 - **Why everyone runs their own:** the SEC gives each user 10 requests a second, which a
   shared site would use up. Your own copy is also faster, and sends your questions nowhere.
-- **Stop:** Ctrl+C. Your filings are kept until you run `docker compose down -v`.
+- **Stop:** Ctrl+C, or `docker compose stop`. Your filings are kept until you run `docker compose down -v`.
 - **Update:** `git pull --ff-only`, then step 3 again.
 - **Settings,** such as how many companies to save ahead of time, are explained in
   [.env.example](.env.example).
-- **Try it with an invented company,** without contacting the SEC: stop Trace, run the
-  command below, and ask about `DEMO`. It has its own database.
-
-      docker compose -f compose.yaml -f compose.demo.yaml up --build
 
 ## Something wrong, or an idea?
 
@@ -84,14 +90,13 @@ You also need Go 1.24 or later (it fetches the exact version itself) and Node 24
     make -j4 check    # everything CI runs
     make score        # with Trace running: how many of 36 companies' answers are right
 
-The demo site is in `web/demo`: static pages with saved answers, and no server.
-Vercel rebuilds it whenever `main` changes. With Trace running, `cd web && npm run save-demo`
-saves new answers.
-
 Tests use an invented SEC and a throwaway database. They never contact the real SEC.
+`compose.demo.yaml` starts Trace with that invented SEC, for the start test.
 
 - [How it fits together](docs/architecture.md)
-- [What comes next](docs/plan.md)
+- [What is built, and what could come next](docs/plan.md)
 - [Why it is built this way](docs/decisions/)
 
-MIT licensed. Not investment advice.
+## Licence
+
+Open source under the [MIT licence](LICENSE). Not affiliated with the SEC. Not investment advice.

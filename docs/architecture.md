@@ -63,7 +63,6 @@ which it already knows, and refuses when anything is unclear
 | `internal/app`, `cmd/server` | Settings, startup and clean shutdown |
 | `cmd/score` | Asks a running copy questions with known answers, and counts |
 | `web` | The page |
-| `web/demo` | The public demo site: the same results view with saved answers, and no server |
 
 ## Only this computer
 
@@ -89,13 +88,6 @@ They stop an agent that is stuck in a loop from bothering the SEC or filling the
 
 The daily limits are settings (`.env.example`) and are kept in the database, so a restart
 doesn't reset them. Keeping companies ready doesn't count towards them.
-
-## The demo site
-
-[trace-filings.vercel.app](https://trace-filings.vercel.app) is built from `web/demo`:
-static files, with answers saved from a real copy by `web/demo/save.mjs`. It has no server
-and can't answer anything else. Vercel rebuilds it whenever `main` changes, and its
-security headers are in `web/vercel.json`.
 
 ## Updating a copy
 
