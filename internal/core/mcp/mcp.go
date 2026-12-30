@@ -99,7 +99,7 @@ type rpcError struct {
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Only browsers send Origin. Checking it stops other sites, and names that
-	// were secretly pointed at this server, from using a visitor's browser.
+	// were secretly pointed at this server, from using the owner's browser.
 	if from := r.Header.Values("Origin"); len(from) > 0 && (len(from) > 1 || from[0] != s.origin) {
 		fail(w, http.StatusForbidden, nil, badRequest, "This request came from another site.")
 		return

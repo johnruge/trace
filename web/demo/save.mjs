@@ -1,6 +1,6 @@
 // Saves real answers for the demo site from a running copy of Trace:
 //   npm run save-demo                (from http://localhost:8080)
-// It makes about 40 requests, within one visitor's limits.
+// It makes about 40 requests, and waits if it reaches a limit.
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
 const trace = process.argv[2] ?? "http://localhost:8080";

@@ -30,14 +30,14 @@ type Service struct {
 	limits limits
 	// reading holds a place for each large text being searched or shown at once.
 	reading chan struct{}
-	sending sending
+	sending chan struct{} // pages being sent
 }
 
 const retrySoon, retryBusy = 3, 10 // seconds
 
 // Find answers a question. What isn't saved yet is downloaded; if that takes
 // longer than wait, it returns what there is so far and the downloads carry on.
-func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait time.Duration) (Reply, error) {
+func (s *Service) Find(ctx context.Context, savedOnly bool, in Asked, wait time.Duration) (Reply, error) {
 	deadline, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	now := s.Now()
@@ -64,7 +64,7 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 		return r, nil
 	}
 
-	list, err := s.list(ctx, deadline, v, &r, *q.Company)
+	list, err := s.list(ctx, deadline, savedOnly, &r, *q.Company)
 	if err != nil || r.Status == Unavailable || r.Status == Fetching {
 		return r, err
 	}
@@ -77,13 +77,13 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 	switch {
 	case q.Topic == "" && q.Figure == "" && q.Item == "" && len(q.Words) == 0:
 		var wait bool
-		if wait, err = s.ownDates(ctx, deadline, v, &r, list, &q); !wait && err == nil {
+		if wait, err = s.ownDates(ctx, deadline, savedOnly, &r, list, &q); !wait && err == nil {
 			err = s.newest(ctx, &r, list, q, limit)
 		}
 	case len(q.Figures) > 0 && (q.Topic == "" || q.Topic == "earnings") && len(q.Words) == 0 && !inNews:
-		err = s.figures(ctx, deadline, v, &r, list, q, in.Q, limit)
+		err = s.figures(ctx, deadline, savedOnly, &r, list, q, in.Q, limit)
 		if err == nil && len(r.Results) == 0 && r.Status != Fetching {
-			err = s.insteadOfFigures(ctx, deadline, v, &r, list, q, in.Q, limit)
+			err = s.insteadOfFigures(ctx, deadline, savedOnly, &r, list, q, in.Q, limit)
 		}
 	default:
 		if q.Figure != "" {
@@ -96,11 +96,11 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 				r.say("Trace's figures are for the whole company, so these are passages with your words instead.")
 			}
 		}
-		err = s.passages(ctx, deadline, v, &r, list, q, in.Q, limit)
+		err = s.passages(ctx, deadline, savedOnly, &r, list, q, in.Q, limit)
 		// One word too many shouldn't cost another question.
 		if err == nil && len(r.Results) == 0 && len(q.Words) > 0 && q.Topic != "" && q.Figure == "" && (r.Status == Complete || r.Status == Partial) {
 			q.Words = nil
-			if err = s.passages(ctx, deadline, v, &r, list, q, in.Q, limit); len(r.Results) > 0 {
+			if err = s.passages(ctx, deadline, savedOnly, &r, list, q, in.Q, limit); len(r.Results) > 0 {
 				r.say("Nothing had all the words " + strings.Join(r.Understood.Words, ", ") + ". These are about the topic in general.")
 			}
 		}
@@ -116,14 +116,14 @@ func (s *Service) Find(ctx context.Context, v filings.Visitor, in Asked, wait ti
 }
 
 // insteadOfFigures looks for passages that name what was asked for.
-func (s *Service) insteadOfFigures(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
+func (s *Service) insteadOfFigures(ctx, deadline context.Context, savedOnly bool, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
 	if q.Topic != "" {
-		return s.passages(ctx, deadline, v, r, list, q, question, limit)
+		return s.passages(ctx, deadline, savedOnly, r, list, q, question, limit)
 	}
 	var all []Result
 	for _, id := range q.Figures {
 		r.Results, q.Words = []Result{}, strings.Fields(strings.ToLower(figures.Label(id)))
-		if err := s.passages(ctx, deadline, v, r, list, q, question, limit); err != nil {
+		if err := s.passages(ctx, deadline, savedOnly, r, list, q, question, limit); err != nil {
 			return err
 		}
 		all = append(all, r.Results...)
@@ -181,13 +181,13 @@ func (r *Reply) say(sentence string) {
 }
 
 // list returns the company's filings, asking the SEC if the saved list is old.
-func (s *Service) list(ctx, deadline context.Context, v filings.Visitor, r *Reply, co sec.Company) (sec.List, error) {
+func (s *Service) list(ctx, deadline context.Context, savedOnly bool, r *Reply, co sec.Company) (sec.List, error) {
 	list, checked, err := s.Library.List(ctx, co.CIK)
 	if err != nil {
 		return list, err
 	}
 	if s.Now().Sub(checked) > filings.Fresh {
-		failed := s.Library.WantList(v, co.CIK).Wait(deadline)
+		failed := s.Library.WantList(savedOnly, co.CIK).Wait(deadline)
 		if ctx.Err() != nil {
 			return list, ctx.Err()
 		}
@@ -234,7 +234,7 @@ func code(err error) string {
 	switch {
 	case filings.TooLarge(err):
 		return "too_large"
-	case errors.Is(err, fetch.ErrBudget), errors.Is(err, filings.ErrVisitor):
+	case errors.Is(err, fetch.ErrBudget):
 		return "budget_used"
 	case errors.Is(err, filings.ErrBusy):
 		return "busy"
@@ -329,13 +329,13 @@ func (s *Service) passage(f sec.Filing, d filings.Document, p passages.Passage, 
 	return res
 }
 
-func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
-	if wait, err := s.ownDates(ctx, deadline, v, r, list, &q); wait || err != nil {
+func (s *Service) passages(ctx, deadline context.Context, savedOnly bool, r *Reply, list sec.List, q ask.Question, question string, limit int) error {
+	if wait, err := s.ownDates(ctx, deadline, savedOnly, r, list, &q); wait || err != nil {
 		return err
 	}
 	c := choose(list, q, s.Now())
 	r.Searched.Forms, r.Searched.From, r.Searched.To, r.Searched.Matching = c.forms, c.from, c.to, c.matching
-	saved, err := s.gather(ctx, deadline, v, r, *q.Company, c.filings)
+	saved, err := s.gather(ctx, deadline, savedOnly, r, *q.Company, c.filings)
 	if err != nil {
 		return err
 	}
@@ -443,12 +443,12 @@ func (s *Service) passages(ctx, deadline context.Context, v filings.Visitor, r *
 // ownDates gives a named quarter or year in the question its real days: "Q1" and
 // "2025" are the company's own, unless "calendar" was said. wait is true if they
 // are still being fetched, and the reply says so.
-func (s *Service) ownDates(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q *ask.Question) (wait bool, err error) {
+func (s *Service) ownDates(ctx, deadline context.Context, savedOnly bool, r *Reply, list sec.List, q *ask.Question) (wait bool, err error) {
 	p := q.Period
 	if p == nil || p.Basis != "covers" || p.Year == 0 || p.Calendar {
 		return false, nil
 	}
-	exact, err := s.fiscalDates(ctx, deadline, v, r, list, *q)
+	exact, err := s.fiscalDates(ctx, deadline, savedOnly, r, list, *q)
 	if onItsWay(err) { // other dates could lead to the wrong year
 		r.fetching(err)
 		return true, nil
@@ -467,14 +467,14 @@ func (s *Service) ownDates(ctx, deadline context.Context, v filings.Visitor, r *
 // fiscalDates finds the real days of a company's own year or quarter: Nvidia's
 // fiscal 2025 began in January 2024. It returns nil if they can't be found, and an
 // error that is onItsWay if they may be soon.
-func (s *Service) fiscalDates(ctx, deadline context.Context, v filings.Visitor, r *Reply, list sec.List, q ask.Question) (*ask.Period, error) {
+func (s *Service) fiscalDates(ctx, deadline context.Context, savedOnly bool, r *Reply, list sec.List, q ask.Question) (*ask.Period, error) {
 	facts, checked, err := s.Library.Figures(ctx, q.Company.CIK)
 	if err != nil {
 		return nil, err
 	}
 	var failed error
 	if filings.FiguresAreOld(list, checked) {
-		failed = s.Library.WantFigures(v, q.Company.CIK).Wait(deadline)
+		failed = s.Library.WantFigures(savedOnly, q.Company.CIK).Wait(deadline)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -501,7 +501,7 @@ func (s *Service) fiscalDates(ctx, deadline context.Context, v filings.Visitor, 
 }
 
 // gather downloads those of the filings that aren't saved, and returns which are now.
-func (s *Service) gather(ctx, deadline context.Context, v filings.Visitor, r *Reply, co sec.Company, fs []sec.Filing) (map[string]bool, error) {
+func (s *Service) gather(ctx, deadline context.Context, savedOnly bool, r *Reply, co sec.Company, fs []sec.Filing) (map[string]bool, error) {
 	saved, err := s.Library.Saved(ctx, fs)
 	if err != nil {
 		return nil, err
@@ -509,7 +509,7 @@ func (s *Service) gather(ctx, deadline context.Context, v filings.Visitor, r *Re
 	jobs := map[string]*filings.Job{}
 	for _, f := range fs {
 		if !saved[f.Accession] {
-			jobs[f.Accession] = s.Library.WantFiling(v, co, f)
+			jobs[f.Accession] = s.Library.WantFiling(savedOnly, co, f)
 		}
 	}
 	var waiting error

@@ -209,7 +209,7 @@ func TestStillFetchingTheAnnouncement(t *testing.T) {
 	}})
 	s.Now = func() time.Time { return day }
 	t.Cleanup(func() { close(hold) })
-	r, err := s.Find(t.Context(), anyone, Asked{Q: "DEMO revenue last quarter"}, 2*time.Second)
+	r, err := s.Find(t.Context(), false, Asked{Q: "DEMO revenue last quarter"}, 2*time.Second)
 	if err != nil || r.Status != Fetching || r.RetryAfter == 0 {
 		t.Errorf("%s %s %v: %s", r.Status, r.Code, err, r.Note)
 	}

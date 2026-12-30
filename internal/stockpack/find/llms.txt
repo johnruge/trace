@@ -43,7 +43,7 @@ Name one company per question. You can also set `company`, `form`, `from` and `t
 
 ## Limits
 
-- 30 searches a minute. No account or key is needed. After a 429 reply, wait for the time in `Retry-After`.
+- 120 searches a minute. No account or key is needed. After a 429 reply, wait for the time in `Retry-After`.
 - Questions can be up to 300 bytes (300 plain letters), and return at most 10 passages and filings. Figures always come in full.
 - The largest companies' filings are already saved. Others are fetched when first asked for, which can take a minute.
 - Not covered: share prices, predictions, proxy statements, foreign companies' forms, and comparing companies.

@@ -16,7 +16,6 @@ import (
 const (
 	companiesName = "companies"
 	companiesLife = 24 * time.Hour
-	siteKey       = "site" // for what everyone needs, so nobody's share is used
 
 	// Fresh is how long a company's filing list is used before asking the SEC again.
 	Fresh = time.Hour
@@ -75,7 +74,7 @@ func (l *Library) companies(ctx context.Context) (*sec.Index, []sec.Company, err
 }
 
 func (l *Library) wantCompanies() *Job {
-	return l.want(Visitor{Key: siteKey}, companiesName, func(ctx context.Context) error {
+	return l.want(false, companiesName, func(ctx context.Context) error {
 		all, err := l.SEC.Companies(ctx)
 		if err != nil {
 			return err
@@ -104,7 +103,7 @@ func (l *Library) loadCompanies(ctx context.Context) error {
 
 // KeepReady downloads what people will most likely ask about, before they ask:
 // the figures and newest filings of the n largest companies. Then it looks for new
-// ones every hour. It gives way whenever a visitor needs a download.
+// ones every hour. It gives way whenever a question needs a download.
 func (l *Library) KeepReady(ctx context.Context, n int) {
 	for ctx.Err() == nil {
 		began := time.Now()
@@ -142,7 +141,7 @@ func (l *Library) round(ctx context.Context, n int) error {
 // readyCompany returns an error only if going on makes no sense.
 func (l *Library) readyCompany(ctx context.Context, co sec.Company) error {
 	step := func(name string, do func(context.Context) error) error {
-		for l.work.visitors.Load() > 0 && ctx.Err() == nil {
+		for l.work.asked.Load() > 0 && ctx.Err() == nil {
 			sleep(ctx, 200*time.Millisecond)
 		}
 		err := l.ready(name, do)
@@ -168,7 +167,7 @@ func (l *Library) readyCompany(ctx context.Context, co sec.Company) error {
 		return err
 	}
 	for _, f := range missing {
-		if err := step(f.Accession, func(ctx context.Context) error { return l.download(ctx, co, f, false) }); err != nil {
+		if err := step(f.Accession, func(ctx context.Context) error { return l.download(ctx, co, f) }); err != nil {
 			return err
 		}
 	}

@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// public is every address the site has. Nobody logs in, so everything here is open
-// to everyone. The server won't start with an address that isn't listed, so none
+// public is every address Trace has. Nobody logs in, so everything here is open to
+// any program on the owner's computer. The server won't start with an address that isn't listed, so none
 // is opened by accident. Each needs its own limit on how often it can be used.
 var public = []string{
 	"GET /api/health",
@@ -30,13 +30,13 @@ var public = []string{
 	"/mcp",
 }
 
-// overall is how many requests of any kind one address may make a minute. The
+// overall is how many requests of any kind Trace takes in a minute. The
 // page reads the question while someone types, so this is generous; the costly
 // addresses have tighter limits of their own.
-const overall = 300
+const overall = 600
 
 type Config struct {
-	// Origin is the site's own address, such as https://trace.example.
+	// Origin is the site's own address, such as http://localhost:8080.
 	Origin *url.URL
 	Log    *slog.Logger
 	// Healthy reports whether the server can do useful work.
@@ -78,41 +78,23 @@ func New(cfg Config) (http.Handler, error) {
 
 	sameSite := http.NewCrossOriginProtection()
 	if err := sameSite.AddTrustedOrigin(cfg.Origin.Scheme + "://" + cfg.Origin.Host); err != nil {
-		return nil, fmt.Errorf("PUBLIC_ORIGIN: %w", err)
+		return nil, fmt.Errorf("ORIGIN: %w", err)
 	}
 	sameSite.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		Error(w, http.StatusForbidden, "cross_site", "This request came from another site.")
 	}))
 
-	h := identify(routes.root)
-	h = limitBody(h)
+	h := limitBody(routes.root)
 	h = sameSite.Handler(h)
 	h = NewLimiter(overall, time.Minute).wrap(h)
 	return s.logAndRecover(h), nil
 }
 
-// Visitor is who is asking.
-type Visitor struct {
-	Key string // their address, which limits are counted by
-	// Passive means no person or agent chose to send this request: another website
-	// did, or a browser that is guessing what comes next.
-	Passive bool
-}
-
-type visitorKey struct{}
-
-func VisitorOf(r *http.Request) Visitor {
-	v, _ := r.Context().Value(visitorKey{}).(Visitor)
-	return v
-}
-
-func identify(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		site := r.Header.Get("Sec-Fetch-Site")
-		v := Visitor{Key: clientKey(r),
-			Passive: site == "cross-site" || site == "same-site" || strings.Contains(r.Header.Get("Sec-Purpose"), "prefetch")}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), visitorKey{}, v)))
-	})
+// Passive reports that no person or agent chose to send this request: another
+// website did, or a browser that is guessing what comes next.
+func Passive(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site == "cross-site" || site == "same-site" || strings.Contains(r.Header.Get("Sec-Purpose"), "prefetch")
 }
 
 func (s *server) health(w http.ResponseWriter, r *http.Request) {

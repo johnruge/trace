@@ -31,8 +31,8 @@ export function AboutPage() {
           <p>It finds what companies wrote. It never writes an answer of its own.</p>
         </section>
         <section>
-          <h2>Free, no login</h2>
-          <p>Nothing to sign up for, and your questions aren't stored on the server.</p>
+          <h2>On your computer</h2>
+          <p>Nothing to sign up for. Trace sends your questions nowhere.</p>
         </section>
       </div>
 
@@ -56,9 +56,9 @@ export function AboutPage() {
       <details className="fold">
         <summary>Limits and privacy</summary>
         <ul>
-          <li>Each internet address can make 30 searches a minute and start 150 new downloads an hour, within a fair share of each day's total.</li>
+          <li>Trace answers up to 120 searches a minute. It stops downloading after 5,000 requests to the SEC or 2 GB in a day, which you can change in the .env file.</li>
           <li>The biggest companies are saved ahead of time. Others are downloaded when first asked about, which can take a minute.</li>
-          <li>Your question appears in the address bar and your browser's history, so keep private things out of it. Your last 8 stay in this browser until you clear them.</li>
+          <li>Your question appears in your browser's history, and your last 8 stay on the search page until you clear them. If you ask through an AI agent, its provider sees them too.</li>
         </ul>
       </details>
     </article>

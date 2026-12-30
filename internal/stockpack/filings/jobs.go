@@ -10,13 +10,12 @@ import (
 	"time"
 
 	"github.com/johnruge/trace/internal/core/fetch"
-	"github.com/johnruge/trace/internal/core/httpapi"
 	"github.com/johnruge/trace/internal/stockpack/figures"
 	"github.com/johnruge/trace/internal/stockpack/sec"
 )
 
-// Limits protect the SEC, whose rules count everyone's downloads as ours, and the
-// disk. They cover what visitors' questions cause, not KeepReady.
+// Limits protect the SEC, and the owner's disk, from an agent that never stops asking.
+// Those on downloads cover what questions cause, not KeepReady.
 type Limits struct {
 	Off           bool  // answer from saved filings only
 	Requests      int64 // to the SEC each day
@@ -25,13 +24,8 @@ type Limits struct {
 }
 
 const (
-	atOnce    = 2   // downloads for visitors at the same time
-	mayWait   = 40  // and how many can be in line
-	perHour   = 150 // new downloads for one visitor
-	linePlace = 12  // places in the line for one visitor. A question can need 10.
-
-	// One visitor may use this part of the site's day, so there is some for others.
-	share = 0.1
+	atOnce  = 2  // downloads for questions at the same time
+	mayWait = 40 // and how many can be in line. A question can need 10.
 
 	// One download is one list, one company's figures, or one filing with its
 	// press releases.
@@ -41,21 +35,14 @@ const (
 )
 
 var (
-	ErrBusy    = errors.New("too many downloads are waiting")
-	ErrVisitor = errors.New("this visitor has used their download allowance")
-	ErrOff     = errors.New("downloads are switched off")
-	ErrFull    = errors.New("the database has reached its size limit")
+	ErrBusy = errors.New("too many downloads are waiting")
+	ErrOff  = errors.New("downloads are switched off")
+	ErrFull = errors.New("the database has reached its size limit")
 	// ErrWaiting means the download carries on, but the caller stopped waiting.
 	ErrWaiting = errors.New("the download isn't finished yet")
 )
 
-// Visitor is who a download is for.
-type Visitor struct {
-	Key       string // their address
-	SavedOnly bool   // may not cause downloads
-}
-
-// Job is a download that several visitors may be waiting for.
+// Job is a download that several questions may be waiting for.
 type Job struct {
 	done chan struct{}
 	err  error
@@ -78,23 +65,14 @@ func finished(err error) *Job {
 }
 
 type jobs struct {
-	ctx      context.Context
-	slots    chan struct{}
-	visitors atomic.Int32 // jobs for visitors, waiting or running
-	hourly   *httpapi.Limiter
+	ctx   context.Context
+	slots chan struct{}
+	asked atomic.Int32 // jobs for questions, waiting or running
 
 	mu      sync.Mutex
 	running map[string]*Job
 	failed  map[string]failure
-	paused  time.Time       // the SEC refused, so don't ask before this
-	day     string          // the day that used is about
-	used    map[string]*use // by visitor
-}
-
-// use is what one visitor has caused today, and has waiting now.
-type use struct {
-	requests, bytes int64
-	waiting         int
+	paused  time.Time // the SEC refused, so don't ask before this
 }
 
 type failure struct {
@@ -103,13 +81,12 @@ type failure struct {
 }
 
 func newJobs(ctx context.Context) jobs {
-	return jobs{ctx: ctx, slots: make(chan struct{}, atOnce), running: map[string]*Job{}, failed: map[string]failure{}, used: map[string]*use{},
-		hourly: httpapi.NewLimiter(perHour, time.Hour)}
+	return jobs{ctx: ctx, slots: make(chan struct{}, atOnce), running: map[string]*Job{}, failed: map[string]failure{}}
 }
 
-// want starts a download for a visitor, unless one with this name is running or
-// failed a short while ago. Joining a running one costs the visitor nothing.
-func (l *Library) want(v Visitor, name string, do func(context.Context) error) *Job {
+// want starts a download for a question, unless one with this name is running or
+// failed a short while ago. With savedOnly it may join one, but not start one.
+func (l *Library) want(savedOnly bool, name string, do func(context.Context) error) *Job {
 	w := &l.work
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -119,49 +96,27 @@ func (l *Library) want(v Visitor, name string, do func(context.Context) error) *
 	if f, ok := w.failed[name]; ok && time.Now().Before(f.until) {
 		return finished(f.err)
 	}
-	mine := l.useOf(v.Key)
-	over := v.Key != siteKey && (float64(mine.requests) >= share*float64(l.limits.Requests) || float64(mine.bytes) >= share*float64(l.limits.Bytes))
 	switch {
-	case v.SavedOnly || l.limits.Off:
+	case savedOnly || l.limits.Off:
 		return finished(ErrOff)
 	case time.Now().Before(w.paused):
 		return finished(fetch.ErrRefused)
-	case w.visitors.Load() >= mayWait, mine.waiting >= linePlace:
+	case w.asked.Load() >= mayWait:
 		return finished(ErrBusy)
-	case over, !w.hourly.Allow(v.Key):
-		return finished(ErrVisitor)
 	}
-	mine.waiting++
 	j := &Job{done: make(chan struct{})}
 	w.running[name] = j
-	w.visitors.Add(1)
+	w.asked.Add(1)
 	go func() {
 		w.slots <- struct{}{}
-		l.run(j, name, &spending{lib: l, visitor: mine}, do)
+		l.run(j, name, &spending{lib: l, asked: true}, do)
 		<-w.slots
 	}()
 	return j
 }
 
-// useOf returns what a visitor has used today. The caller holds the lock.
-func (l *Library) useOf(key string) *use {
-	w := &l.work
-	if today := time.Now().UTC().Format(time.DateOnly); w.day != today || len(w.used) > 100_000 {
-		w.day = today
-		for k, u := range w.used { // those with downloads in the line stay
-			if u.requests, u.bytes = 0, 0; u.waiting == 0 {
-				delete(w.used, k)
-			}
-		}
-	}
-	if w.used[key] == nil {
-		w.used[key] = &use{}
-	}
-	return w.used[key]
-}
-
-// ready is want for the background: it does the download now, and leaves
-// visitors' allowances alone.
+// ready is want for the background: it does the download now, and doesn't count
+// towards the day's limits.
 func (l *Library) ready(name string, do func(context.Context) error) error {
 	w := &l.work
 	w.mu.Lock()
@@ -201,14 +156,13 @@ func (l *Library) run(j *Job, name string, b *spending, do func(context.Context)
 		w.failed[name] = failure{j.err, time.Now().Add(wait)}
 	}
 	// Leave the line before saying it's done, so that whoever waited can ask again.
-	if b.visitor != nil {
-		w.visitors.Add(-1)
-		b.visitor.waiting--
+	if b.asked {
+		w.asked.Add(-1)
 	}
 	close(j.done)
 }
 
-// safely stops a strange file from taking the whole site down.
+// safely stops a strange file from taking the whole server down.
 func (l *Library) safely(ctx context.Context, do func(context.Context) error) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -232,18 +186,12 @@ func retryAfter(err error) time.Duration {
 	return 10 * time.Minute
 }
 
-// roomLeft keeps a tenth of the space for KeepReady, so that visitors can't stop
-// new filings of the largest companies from being saved.
-func (l *Library) roomLeft(ctx context.Context, forVisitor bool) error {
+func (l *Library) roomLeft(ctx context.Context) error {
 	var size int64
 	if err := l.DB.QueryRow(ctx, `SELECT pg_database_size(current_database())`).Scan(&size); err != nil {
 		return fmt.Errorf("measure database: %w", err)
 	}
-	limit := l.limits.DatabaseBytes
-	if forVisitor {
-		limit -= limit / 10
-	}
-	if size >= limit {
+	if size >= l.limits.DatabaseBytes {
 		return ErrFull
 	}
 	return nil
@@ -251,10 +199,10 @@ func (l *Library) roomLeft(ctx context.Context, forVisitor bool) error {
 
 var errJobBudget = errors.New("the filing has too many or too large files")
 
-// spending counts one job, and for visitors also the whole site's day.
+// spending counts one job, and for questions also the day.
 type spending struct {
 	lib             *Library
-	visitor         *use // nil for KeepReady
+	asked           bool // for a question, not KeepReady
 	requests, bytes int64
 }
 
@@ -262,10 +210,9 @@ func (s *spending) Spend(ctx context.Context) error {
 	if s.requests++; s.requests > jobRequests {
 		return fmt.Errorf("%w: %w", fetch.ErrBudget, errJobBudget)
 	}
-	if s.visitor == nil {
+	if !s.asked {
 		return nil
 	}
-	s.count(1, 0)
 	// In the database, so that a restart doesn't start the day again.
 	tag, err := s.lib.DB.Exec(ctx, `INSERT INTO fetch_budget AS b (day, requests) VALUES (current_date, 1)
 		ON CONFLICT (day) DO UPDATE SET requests = b.requests + 1 WHERE b.requests < $1 AND b.bytes < $2`,
@@ -280,8 +227,7 @@ func (s *spending) Spend(ctx context.Context) error {
 }
 
 func (s *spending) Received(ctx context.Context, bytes int64) error {
-	if s.visitor != nil {
-		s.count(0, bytes)
+	if s.asked {
 		if _, err := s.lib.DB.Exec(ctx, `UPDATE fetch_budget SET bytes = bytes + $1 WHERE day = current_date`, bytes); err != nil {
 			return fmt.Errorf("count download: %w", err)
 		}
@@ -290,13 +236,6 @@ func (s *spending) Received(ctx context.Context, bytes int64) error {
 		return fmt.Errorf("%w: %w", fetch.ErrBudget, errJobBudget)
 	}
 	return nil
-}
-
-func (s *spending) count(requests, bytes int64) {
-	s.lib.work.mu.Lock()
-	defer s.lib.work.mu.Unlock()
-	s.visitor.requests += requests
-	s.visitor.bytes += bytes
 }
 
 // TooLarge reports whether a filing will never be saved, because of its size.
@@ -314,29 +253,27 @@ func Reason(err error) string {
 	case errors.Is(err, fetch.ErrNotFound):
 		return "The SEC says it is missing."
 	case errors.Is(err, fetch.ErrBudget):
-		return "Trace has used up its downloads for today."
-	case errors.Is(err, ErrVisitor):
-		return "You have used up your downloads for now. Try again in a while."
+		return "Trace has used up its downloads for today. DAILY_SEC_REQUESTS and DAILY_SEC_MB in .env set how many."
 	case errors.Is(err, ErrBusy):
-		return "Many people are asking for downloads. Try again in a minute."
+		return "Many downloads are waiting. Try again in a minute."
 	case errors.Is(err, ErrFull):
-		return "Trace has no room for more filings."
+		return "Trace has reached its size limit, which is DATABASE_GB in .env."
 	case errors.Is(err, ErrOff):
 		return "Trace is showing only saved filings right now."
 	}
 	return "The download didn't work."
 }
 
-func (l *Library) WantList(v Visitor, cik int64) *Job {
-	return l.want(v, listName(cik), func(ctx context.Context) error { return l.refreshList(ctx, cik) })
+func (l *Library) WantList(savedOnly bool, cik int64) *Job {
+	return l.want(savedOnly, listName(cik), func(ctx context.Context) error { return l.refreshList(ctx, cik) })
 }
 
-func (l *Library) WantFigures(v Visitor, cik int64) *Job {
-	return l.want(v, figuresName(cik), func(ctx context.Context) error { return l.refreshFigures(ctx, cik) })
+func (l *Library) WantFigures(savedOnly bool, cik int64) *Job {
+	return l.want(savedOnly, figuresName(cik), func(ctx context.Context) error { return l.refreshFigures(ctx, cik) })
 }
 
-func (l *Library) WantFiling(v Visitor, co sec.Company, f sec.Filing) *Job {
-	return l.want(v, f.Accession, func(ctx context.Context) error { return l.download(ctx, co, f, true) })
+func (l *Library) WantFiling(savedOnly bool, co sec.Company, f sec.Filing) *Job {
+	return l.want(savedOnly, f.Accession, func(ctx context.Context) error { return l.download(ctx, co, f) })
 }
 
 func (l *Library) refreshList(ctx context.Context, cik int64) error {

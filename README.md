@@ -6,8 +6,11 @@ Ask in plain words, and it points at the exact figure or passage in the exact fi
 
 There is no AI inside it. Rules find the place; you or your agent read the source.
 
+**[See the demo](https://trace-filings.vercel.app)**. It shows real saved answers. To ask your
+own questions, run it on your computer with the steps below.
+
     Microsoft earnings last quarter
-    has Tesla changed leadership recently?
+    Nvidia guidance
     Coca-Cola dividend this year
 
 [Everything you can ask](docs/asking.md)
@@ -28,7 +31,7 @@ You need Git and Docker with Compose, on a Mac or Linux.
 
 Everyone runs their own copy because the SEC gives each user one allowance, 10 requests a
 second. Your copy has its own, keeps filings on your disk so that answers are fast, and
-sends your questions nowhere.
+sends your questions nowhere. Only your computer can reach it.
 
 It starts by downloading the newest filings of the 25 largest companies, which takes
 some minutes. You can already ask; anything that isn't saved yet is fetched first.
@@ -42,7 +45,9 @@ step 3, then ask about `DEMO`:
 It uses the same address, so stop it (Ctrl+C) before starting the real one. It has
 its own database.
 
-Your data stays in a Docker volume. `docker compose down` keeps it.
+Filings stay in a Docker volume. `docker compose down` keeps them, and
+`docker compose down -v` deletes them. They need no backup, because everything came from
+the SEC and can be downloaded again.
 
 ## Use it from an agent
 
@@ -65,34 +70,10 @@ browser, can't reach your copy.
 answer is the most useful thing to report. Issues are public, so leave out your email
 and `.env`.
 
-## Back it up
+## Update it
 
-With Trace running:
-
-    scripts/backup.sh                              # saves a file in backups/
-    scripts/restore.sh backups/trace-<date>.dump   # replaces the database with it
-
-Restoring stops the site for a few seconds, and keeps the replaced database under
-another name. A backup doesn't include `.env`.
-Backups stay on this computer, so copy them somewhere else too.
-
-## Put it online
-
-You only need this to share one copy with other people.
-
-On the server, after `make setup`, add these lines to `.env`:
-
-    COMPOSE_FILE=compose.yaml:compose.live.yaml:compose.public.yaml
-    SITE_ADDRESS=trace.example
-    PUBLIC_ORIGIN=https://trace.example
-
-Build the version, with a new number each time, and put it live:
-
-    docker build --target server -t trace-server:1 .
-    docker build -f web/Dockerfile -t trace-web:1 .
-    scripts/deploy.sh trace-server:1 trace-web:1
-
-If the new version isn't healthy, the old one comes back. Only ports 80 and 443 are open.
+    git pull --ff-only
+    docker compose up --build
 
 ## Work on it
 
@@ -103,8 +84,8 @@ You also need Go 1.24 or later (it fetches the exact version itself) and Node 24
     make score        # with Trace running: how many of 36 companies' answers are right
 
 The demo site is in `web/demo`: static pages with saved answers, and no server.
-`cd web && npm run build-demo` builds it. With Trace running, `npm run save-demo` saves
-new answers.
+Vercel rebuilds it whenever `main` changes. With Trace running, `cd web && npm run save-demo`
+saves new answers.
 
 Tests use an invented SEC and a throwaway database. They never contact the real SEC.
 
