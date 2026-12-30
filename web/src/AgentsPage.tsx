@@ -12,7 +12,7 @@ export function AgentsPage() {
       <h2>Connect with MCP</h2>
       <CopyText label="MCP address" text={`${origin}/mcp`} />
       <h2>In Claude Code</h2>
-      <CopyText label="Claude Code command" text={`claude mcp add --transport http trace ${origin}/mcp`} />
+      <CopyText label="Claude Code command" text={`claude mcp add --scope user --transport http trace ${origin}/mcp`} />
 
       <details className="fold">
         <summary>Without MCP</summary>

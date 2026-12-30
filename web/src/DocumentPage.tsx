@@ -75,7 +75,7 @@ export function DocumentPage({ page }: Props) {
 }
 
 // An empty sandbox blocks scripts, forms and pop-ups in the filing's own HTML.
-function Original({ address, title }: { address: string; title: string }) {
+export function Original({ address, title }: { address: string; title: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const jumped = useRef(false);
 
